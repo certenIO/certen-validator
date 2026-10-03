@@ -113,6 +113,62 @@ func TestRunnerDatabaseGates(t *testing.T) {
 		})
 	})
 
+	// A migrator that holds the lock and keeps working - one long statement, or one statement after another - is waited
+	// for however long it works, past LockTimeout: the timeout bounds a holder's idleness, not the wait. Under load the
+	// first of seven migrators took longer than the fixed 15 s the wait used to allow, and a live migrator's peers were
+	// refused.
+	//
+	// The holder takes the lock, works and releases it in ONE round trip, so it is never idle while it holds the lock -
+	// not even when this test process is starved of CPU (a 50 ms client-side pause was measured at 3.3 s under load). A
+	// holder that IS idle is the next subtest.
+	t.Run("a migrator working longer than the lock timeout is waited for", func(t *testing.T) {
+		for _, work := range []struct {
+			name  string
+			steps string
+		}{
+			{"one long statement", "SELECT pg_sleep(6)"},
+			{"one statement after another", "SELECT pg_sleep(1); SELECT pg_sleep(1); SELECT pg_sleep(1); SELECT pg_sleep(1); " +
+				"SELECT pg_sleep(1); SELECT pg_sleep(1)"},
+		} {
+			t.Run(work.name, func(t *testing.T) {
+				withThrowawayDatabase(t, conn, func(db *sql.DB) {
+					ctx := context.Background()
+					holder, err := db.Conn(ctx)
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer holder.Close()
+					done := make(chan error, 1)
+					go func() {
+						_, err := holder.ExecContext(ctx, fmt.Sprintf("SELECT pg_advisory_lock(%d); %s; SELECT pg_advisory_unlock(%d)",
+							advisoryLockID, work.steps, advisoryLockID))
+						done <- err
+					}()
+					// Start waiting only once the holder has the lock.
+					for held := false; !held; {
+						if err := db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory'
+AND granted AND objsubid = 1 AND classid::bigint = $1 AND objid::bigint = $2)`,
+							int64(uint64(advisoryLockID)>>32), int64(uint64(advisoryLockID)&0xffffffff)).Scan(&held); err != nil {
+							t.Fatal(err)
+						}
+					}
+					start := time.Now()
+					const limit = 3 * time.Second
+					if err := (Runner{DB: db, LockTimeout: limit}).Up(ctx, "test-suite"); err != nil {
+						t.Fatalf("a migrator waiting behind a working holder was refused after %s: %v", time.Since(start), err)
+					}
+					if err := <-done; err != nil {
+						t.Fatal(err)
+					}
+					if waited := time.Since(start); waited < limit {
+						t.Fatalf("migrated after %s, before the holder released the lock", waited)
+					}
+					assertHistoryRows(t, db, migrationCount(t))
+				})
+			})
+		}
+	})
+
 	t.Run("advisory lock timeout leaves no partial schema", func(t *testing.T) {
 		withThrowawayDatabase(t, conn, func(db *sql.DB) {
 			ctx := context.Background()

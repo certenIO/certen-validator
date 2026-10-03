@@ -263,7 +263,12 @@ func (r Runner) withLock(ctx context.Context, fn func(*sql.Conn) error) error {
 		return err
 	}
 	defer conn.Close()
-	deadline := time.Now().Add(r.LockTimeout)
+	// The wait is judged by the HOLDER, not by how long this migrator has waited. Another migrator that holds the lock
+	// and is working (a statement running, or one finished less than LockTimeout ago) is waited for, however long its
+	// migrations take: a fixed deadline from the start of the wait timed out behind a live migrator whose migrations
+	// took longer than LockTimeout under load. A holder idle for LockTimeout - a session that took the lock and does
+	// nothing with it - is refused by name. The caller's context bounds the whole wait.
+	start := time.Now()
 	for {
 		var locked bool
 		if err = conn.QueryRowContext(ctx, "SELECT pg_try_advisory_lock($1)", advisoryLockID).Scan(&locked); err != nil {
@@ -272,8 +277,12 @@ func (r Runner) withLock(ctx context.Context, fn func(*sql.Conn) error) error {
 		if locked {
 			break
 		}
-		if !time.Now().Before(deadline) {
-			return fmt.Errorf("schema advisory lock timed out after %s", r.LockTimeout)
+		h, err := lockHolder(ctx, conn)
+		if err != nil {
+			return err
+		}
+		if stalled := h.stalled(r.LockTimeout, time.Since(start)); stalled != "" {
+			return fmt.Errorf("schema advisory lock timed out: it is held by backend %d, %s (limit %s)", h.pid, stalled, r.LockTimeout)
 		}
 		select {
 		case <-ctx.Done():
@@ -283,6 +292,60 @@ func (r Runner) withLock(ctx context.Context, fn func(*sql.Conn) error) error {
 	}
 	defer conn.ExecContext(context.Background(), "SELECT pg_advisory_unlock($1)", advisoryLockID)
 	return fn(conn)
+}
+
+// schemaLockHolder is the backend holding the schema advisory lock, as PostgreSQL reports it.
+type schemaLockHolder struct {
+	found bool
+	pid   int64
+	// state is pg_stat_activity.state; empty when this role may not read the holder's activity.
+	state string
+	// idle is how long the holder has been in its current state, by the server's clock.
+	idle time.Duration
+}
+
+// lockHolder reads who holds the schema advisory lock. A bigint advisory lock is recorded in pg_locks as classid (high
+// 32 bits), objid (low 32 bits) and objsubid 1.
+func lockHolder(ctx context.Context, conn *sql.Conn) (schemaLockHolder, error) {
+	var h schemaLockHolder
+	var state sql.NullString
+	var idleMs sql.NullFloat64
+	err := conn.QueryRowContext(ctx, `SELECT l.pid, a.state, EXTRACT(EPOCH FROM (now() - a.state_change)) * 1000
+FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+WHERE l.locktype = 'advisory' AND l.granted AND l.objsubid = 1 AND l.classid::bigint = $1 AND l.objid::bigint = $2
+LIMIT 1`, int64(uint64(advisoryLockID)>>32), int64(uint64(advisoryLockID)&0xffffffff)).Scan(&h.pid, &state, &idleMs)
+	if errors.Is(err, sql.ErrNoRows) {
+		return h, nil // released since the attempt: try again
+	}
+	if err != nil {
+		return h, fmt.Errorf("read the schema advisory lock's holder: %w", err)
+	}
+	h.found, h.state = true, state.String
+	if idleMs.Valid {
+		h.idle = time.Duration(idleMs.Float64) * time.Millisecond
+	}
+	return h, nil
+}
+
+// stalled says why the holder is not a migrator making progress, or "" while it is: no holder (the lock was just
+// released), a statement running, or a state entered less than limit ago. A holder whose activity this role may not
+// read cannot be judged; it is waited for limit from the start of the wait (waited), then refused by name.
+func (h schemaLockHolder) stalled(limit, waited time.Duration) string {
+	switch {
+	case !h.found:
+		return ""
+	case h.state == "":
+		if waited >= limit {
+			return fmt.Sprintf("whose activity this role may not read, waited for %s", waited.Round(time.Millisecond))
+		}
+		return ""
+	case h.state == "active":
+		return ""
+	case h.idle < limit:
+		return ""
+	default:
+		return fmt.Sprintf("%s for %s with no statement run", h.state, h.idle.Round(time.Millisecond))
+	}
 }
 
 // Up applies missing migrations atomically, after validating every existing history row's checksum.
