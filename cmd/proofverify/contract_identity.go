@@ -15,6 +15,7 @@ import (
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
+	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/ethereum/go-ethereum/rlp"
 
 	ci "github.com/certen/independant-validator/pkg/contractidentity"
@@ -415,6 +416,38 @@ func registry9FromOutcome(ev *execution.OutcomeEvidence) (*ci.Registry9, error) 
 	return r, nil
 }
 
+// leafConsumedTopic0 is LeafConsumed(bytes32 indexed anchorId, bytes32 indexed leaf, bytes32) of CertenAccountV7_3 (the manifest's topics.LeafConsumed).
+var leafConsumedTopic0 = crypto.Keccak256Hash([]byte("LeafConsumed(bytes32,bytes32,bytes32)"))
+
+// bindOutcomeBundleID (EWA-F74, the Go twin of certen-sdk packages/verify bindOutcomeBundleId, EWA-F70): the file's anchor.bundleId is a statement of the
+// validators, so it is bound to the chain like every other member. It must be 32 bytes, and the settled call's receipt (proven into the header) must carry
+// exactly one LeafConsumed of the called account whose anchor id (topic 1) equals it; a different one is refused by name, outcome_bundle_id_mismatch. A call
+// with no such single event (an indirect or infrastructure call, or a creation) is "unbound": the S8 step 3 then refuses the path as unproven or not
+// applicable, so S8 never reaches VERIFIED or PENDING for it.
+func bindOutcomeBundleID(ev *execution.OutcomeEvidence, tx *types.Transaction, logs []*types.Log) (string, error) {
+	want, err := hash32(ev.Anchor.BundleID, "anchor.bundleId")
+	if err != nil {
+		return "", err
+	}
+	if tx == nil || tx.To() == nil {
+		return "unbound", nil
+	}
+	to := *tx.To()
+	var consumed []*types.Log
+	for _, l := range logs {
+		if l != nil && l.Address == to && len(l.Topics) == 3 && l.Topics[0] == leafConsumedTopic0 {
+			consumed = append(consumed, l)
+		}
+	}
+	if len(consumed) != 1 {
+		return "unbound", nil
+	}
+	if got := consumed[0].Topics[1]; got != common.Hash(want) {
+		return "", fmt.Errorf("outcome_bundle_id_mismatch: the outcome evidence states anchor.bundleId %s, and the settled call LeafConsumed names anchor %s", common.Hash(want).Hex(), got.Hex())
+	}
+	return "bound", nil
+}
+
 // legContextFromOutcome builds the LegContext of the leg an outcome evidence file settles, judged against the S7 report of the same run.
 func legContextFromOutcome(leg *legSettlement, s7 *finality.Report) (ci.LegContext, error) {
 	if leg == nil || leg.ev == nil || leg.s == nil {
@@ -434,6 +467,10 @@ func legContextFromOutcome(leg *legSettlement, s7 *finality.Report) (ci.LegConte
 		return ci.LegContext{}, fmt.Errorf("the outcome evidence settlement transaction does not decode: %w", err)
 	}
 	ctx.Tx = &tx
+	// EWA-F74 (twin of certen-sdk bindOutcomeBundleId, EWA-F70): the stated anchor bundle id is the anchor the settled call consumed its leaf under
+	if _, err := bindOutcomeBundleID(ev, &tx, rcpt.Logs); err != nil {
+		return ci.LegContext{}, err
+	}
 	s6 := deriveS6(hdr, &tx, rcpt.Succeeded(), rcpt.Logs, ev.Member.ReplayGuard)
 	ctx.S6Status, ctx.S6Reason, ctx.S6State, ctx.S6 = s6.Status, s6.Reason, s6.State, s6.Link
 	for name, dst := range map[string]struct {
