@@ -194,9 +194,6 @@ type legSettlement struct {
 	outcome *outcomeTx
 	// ev is the whole outcome evidence file the Settlement came from (nil for a stored bundle): --contract-identity builds its LegContext from it.
 	ev *execution.OutcomeEvidence
-	// bundleIDPresent: the file carries the member anchor.bundleId (exact key), read from the raw JSON because encoding/json cannot tell an absent member
-	// from an empty one (EWA-F74, R8: the SDK reader answers "anchor.bundleId is missing" for an absent member)
-	bundleIDPresent bool
 }
 
 // outcomeTx is what an exported outcome evidence file records about its member's settlement transaction.
@@ -239,6 +236,21 @@ func settlementFromOutcomeFile(path string) (*legSettlement, error) {
 	if ev.ChainID <= 0 {
 		return nil, fmt.Errorf("the outcome evidence names chain %d", ev.ChainID)
 	}
+	// EWA-F74 (R8, the SDK reader readOutcomeEvidence): anchor.bundleId is a required member, read before anything is judged. encoding/json cannot tell an
+	// absent member from an empty one, so its presence (exact key) is read from the raw JSON: absent is "anchor.bundleId is missing", present but not 32 bytes
+	// of hex is "anchor.bundleId is not 32 bytes of hex", the SDK's two wordings. Its binding to the settled call is bindOutcomeBundleID.
+	var probe struct {
+		Anchor map[string]json.RawMessage `json:"anchor"`
+	}
+	if err := json.Unmarshal(raw, &probe); err != nil {
+		return nil, fmt.Errorf("the outcome evidence does not decode: %w", err)
+	}
+	if _, present := probe.Anchor["bundleId"]; !present {
+		return nil, fmt.Errorf("anchor.bundleId is missing")
+	}
+	if _, err := hash32(ev.Anchor.BundleID, "anchor.bundleId"); err != nil {
+		return nil, err
+	}
 	leaf := ev.Member.Leaf
 	switch execution.OutcomeStatus(leaf.Status) {
 	case execution.OutcomeExecuted, execution.OutcomeEffectsNotProven:
@@ -277,13 +289,8 @@ func settlementFromOutcomeFile(path string) (*legSettlement, error) {
 		Tx:      proof(inc.Transaction, inc.TransactionProof, hdr.TxHash),
 		Receipt: proof(inc.Receipt, inc.ReceiptProof, hdr.ReceiptHash),
 	}
-	var probe struct {
-		Anchor map[string]json.RawMessage `json:"anchor"`
-	}
-	_ = json.Unmarshal(raw, &probe)
-	_, present := probe.Anchor["bundleId"]
 	return &legSettlement{chain: uint64(ev.ChainID), s: s, source: "outcome evidence " + path,
-		outcome: &outcomeTx{chain: uint64(ev.ChainID), tx: s.TxHash, blockNumber: hdr.Number.Uint64(), blockHash: s.BlockHash}, ev: ev, bundleIDPresent: present}, nil
+		outcome: &outcomeTx{chain: uint64(ev.ChainID), tx: s.TxHash, blockNumber: hdr.Number.Uint64(), blockHash: s.BlockHash}, ev: ev}, nil
 }
 
 // settlementFromDB loads the stored bundle's L6 execution proof of a proof id (the same leg the database path judges).

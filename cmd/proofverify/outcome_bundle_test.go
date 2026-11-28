@@ -106,11 +106,8 @@ func TestOutcomeBundleIDMissingOrShortIsRefused(t *testing.T) {
 		"short":   {strings.Replace(real, ewaF74BundleID, "0x1234", 1), "anchor.bundleId is not 32 bytes of hex"},
 		"empty":   {strings.Replace(real, ewaF74BundleID, "", 1), "anchor.bundleId is not 32 bytes of hex"},
 	} {
-		leg, err := settlementFromOutcomeFile(ewaF74Write(t, c.text))
-		if err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		if _, err := legContextFromOutcome(leg, nil); err == nil || err.Error() != c.want {
+		// refused by the reader, before any settlement is judged (the SDK's readOutcomeEvidence order)
+		if _, err := settlementFromOutcomeFile(ewaF74Write(t, c.text)); err == nil || err.Error() != c.want {
 			t.Fatalf("%s: err = %v; want %q", name, err, c.want)
 		}
 	}
