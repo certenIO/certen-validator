@@ -236,6 +236,21 @@ func settlementFromOutcomeFile(path string) (*legSettlement, error) {
 	if ev.ChainID <= 0 {
 		return nil, fmt.Errorf("the outcome evidence names chain %d", ev.ChainID)
 	}
+	// EWA-F74 (R8, the SDK reader readOutcomeEvidence): anchor.bundleId is a required member, read before anything is judged. encoding/json cannot tell an
+	// absent member from an empty one, so its presence (exact key) is read from the raw JSON: absent is "anchor.bundleId is missing", present but not 32 bytes
+	// of hex is "anchor.bundleId is not 32 bytes of hex", the SDK's two wordings. Its binding to the settled call is bindOutcomeBundleID.
+	var probe struct {
+		Anchor map[string]json.RawMessage `json:"anchor"`
+	}
+	if err := json.Unmarshal(raw, &probe); err != nil {
+		return nil, fmt.Errorf("the outcome evidence does not decode: %w", err)
+	}
+	if _, present := probe.Anchor["bundleId"]; !present {
+		return nil, fmt.Errorf("anchor.bundleId is missing")
+	}
+	if _, err := hash32(ev.Anchor.BundleID, "anchor.bundleId"); err != nil {
+		return nil, err
+	}
 	leaf := ev.Member.Leaf
 	switch execution.OutcomeStatus(leaf.Status) {
 	case execution.OutcomeExecuted, execution.OutcomeEffectsNotProven:
