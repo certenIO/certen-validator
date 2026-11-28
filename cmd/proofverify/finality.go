@@ -194,6 +194,9 @@ type legSettlement struct {
 	outcome *outcomeTx
 	// ev is the whole outcome evidence file the Settlement came from (nil for a stored bundle): --contract-identity builds its LegContext from it.
 	ev *execution.OutcomeEvidence
+	// bundleIDPresent: the file carries the member anchor.bundleId (exact key), read from the raw JSON because encoding/json cannot tell an absent member
+	// from an empty one (EWA-F74, R8: the SDK reader answers "anchor.bundleId is missing" for an absent member)
+	bundleIDPresent bool
 }
 
 // outcomeTx is what an exported outcome evidence file records about its member's settlement transaction.
@@ -274,8 +277,13 @@ func settlementFromOutcomeFile(path string) (*legSettlement, error) {
 		Tx:      proof(inc.Transaction, inc.TransactionProof, hdr.TxHash),
 		Receipt: proof(inc.Receipt, inc.ReceiptProof, hdr.ReceiptHash),
 	}
+	var probe struct {
+		Anchor map[string]json.RawMessage `json:"anchor"`
+	}
+	_ = json.Unmarshal(raw, &probe)
+	_, present := probe.Anchor["bundleId"]
 	return &legSettlement{chain: uint64(ev.ChainID), s: s, source: "outcome evidence " + path,
-		outcome: &outcomeTx{chain: uint64(ev.ChainID), tx: s.TxHash, blockNumber: hdr.Number.Uint64(), blockHash: s.BlockHash}, ev: ev}, nil
+		outcome: &outcomeTx{chain: uint64(ev.ChainID), tx: s.TxHash, blockNumber: hdr.Number.Uint64(), blockHash: s.BlockHash}, ev: ev, bundleIDPresent: present}, nil
 }
 
 // settlementFromDB loads the stored bundle's L6 execution proof of a proof id (the same leg the database path judges).

@@ -97,18 +97,21 @@ func TestOutcomeBundleIDTamperIsRefusedByName(t *testing.T) {
 	}
 }
 
+// R8 exact agreement with the SDK reader (outcomefile.ts field()/hash32): an ABSENT member is "anchor.bundleId is missing"; a present one that is not 32 bytes
+// of hex (short, or the empty string) is "anchor.bundleId is not 32 bytes of hex".
 func TestOutcomeBundleIDMissingOrShortIsRefused(t *testing.T) {
 	real := ewaF74Real(t)
-	for name, text := range map[string]string{
-		"missing": strings.Replace(real, `"bundleId":"`+ewaF74BundleID+`",`, "", 1),
-		"short":   strings.Replace(real, ewaF74BundleID, "0x1234", 1),
+	for name, c := range map[string]struct{ text, want string }{
+		"missing": {strings.Replace(real, `"bundleId":"`+ewaF74BundleID+`",`, "", 1), "anchor.bundleId is missing"},
+		"short":   {strings.Replace(real, ewaF74BundleID, "0x1234", 1), "anchor.bundleId is not 32 bytes of hex"},
+		"empty":   {strings.Replace(real, ewaF74BundleID, "", 1), "anchor.bundleId is not 32 bytes of hex"},
 	} {
-		leg, err := settlementFromOutcomeFile(ewaF74Write(t, text))
+		leg, err := settlementFromOutcomeFile(ewaF74Write(t, c.text))
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if _, err := legContextFromOutcome(leg, nil); err == nil || err.Error() != "anchor.bundleId is not 32 bytes of hex" {
-			t.Fatalf("%s: err = %v", name, err)
+		if _, err := legContextFromOutcome(leg, nil); err == nil || err.Error() != c.want {
+			t.Fatalf("%s: err = %v; want %q", name, err, c.want)
 		}
 	}
 }

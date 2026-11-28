@@ -454,6 +454,13 @@ func legContextFromOutcome(leg *legSettlement, s7 *finality.Report) (ci.LegConte
 		return ci.LegContext{}, fmt.Errorf("--contract-identity needs the outcome evidence (--outcome-file) as the Settlement source")
 	}
 	ev := leg.ev
+	// EWA-F74: the member is required, as the SDK reader requires it before anything else (same wording for an absent member and for a malformed one)
+	if !leg.bundleIDPresent {
+		return ci.LegContext{}, fmt.Errorf("anchor.bundleId is missing")
+	}
+	if _, err := hash32(ev.Anchor.BundleID, "anchor.bundleId"); err != nil {
+		return ci.LegContext{}, err
+	}
 	hdr, rcpt, err := leg.s.Verify()
 	if err != nil {
 		return ci.LegContext{}, fmt.Errorf("the outcome evidence settlement does not verify: %w", err)
