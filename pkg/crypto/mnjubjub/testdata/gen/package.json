@@ -1,0 +1,12 @@
+{
+  "name": "mnjubjub-vectors",
+  "private": true,
+  "description": "Generates pkg/crypto/mnjubjub conformance vectors from Midnight's own runtime. Pin the exact Midnight release the vectors must match.",
+  "type": "module",
+  "scripts": {
+    "vectors": "node gen-vectors.mjs ../vectors.json 400"
+  },
+  "dependencies": {
+    "@midnight-ntwrk/compact-runtime": "0.21.0"
+  }
+}
