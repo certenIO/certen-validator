@@ -519,6 +519,11 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "proofv2-history-check" {
 		os.Exit(runProofV2HistoryCheck(os.Args[2:], os.Stdout, os.Stderr))
 	}
+	// This validator's CERTEN_MIDNIGHT_VALIDATORS entry (midnight_pubkey.go): printed alone, before any log line, so the roster
+	// can be collected before Midnight is enabled.
+	if len(os.Args) > 1 && os.Args[1] == "midnight-pubkey" {
+		os.Exit(runMidnightPubkey(os.Args[2:], os.Stdout, os.Stderr))
+	}
 	// Configure logging
 	log.SetOutput(os.Stdout)
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
