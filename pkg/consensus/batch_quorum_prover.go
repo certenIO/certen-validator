@@ -381,6 +381,10 @@ func (bv *BFTValidator) enqueueForBatch(
 			certenIntent.IntentID, gerr)
 	}
 
+	if plan.midnight != nil {
+		return bv.enqueueMidnight(plan.midnight, batchAtt, commitHeight)
+	}
+
 	var added []batchMember
 	for _, m := range plan.members {
 		// Each chain member records its OWN outcome on its snapshot (TargetChainOutcome,

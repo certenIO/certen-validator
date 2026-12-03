@@ -201,7 +201,20 @@ func (o *UnifiedOrchestrator) observeUntilTheChainDecides(ctx context.Context, c
 		if ctx.Err() != nil {
 			return nil, fmt.Errorf("observe transaction %d (%s): %w: %v (last attempt: %v)", i, txHash, errObservationUndecided, ctx.Err(), err)
 		}
-		decided, why, facts, derr := o.settlementCanNeverExecute(ctx, req, tx)
+		var decided bool
+		var why string
+		var facts NonSettlementFacts
+		var derr error
+		if onMidnight(chainStrategy) {
+			mid, perr := midnightChainOf(chainStrategy)
+			if perr != nil {
+				derr = perr
+			} else {
+				decided, why, facts, derr = o.midnightNeverExecutes(ctx, req, mid, chainStrategy, txHash)
+			}
+		} else {
+			decided, why, facts, derr = o.settlementCanNeverExecute(ctx, req, tx)
+		}
 		if derr == nil && decided {
 			if herr := o.handToNonSettlement(req, facts, txHash, why); herr != nil {
 				fmt.Printf("❌ [Phase 7] cycle %s: %s, but its non-settlement could not be queued (%v); observing again\n",

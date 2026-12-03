@@ -3,6 +3,8 @@
 package consensus
 
 import (
+	"github.com/certen/independant-validator/pkg/supportedchains"
+
 	"errors"
 	"fmt"
 )
@@ -94,6 +96,8 @@ type batchPlan struct {
 	adiURL   string
 	onDemand bool
 	members  []batchMember
+	// midnight is the intent's one member when it settles on a Midnight network (planMidnight); members is then empty.
+	midnight *MidnightMember
 }
 
 // planBatch works out how the intent would be queued and checks every member against the
@@ -115,6 +119,11 @@ func (bv *BFTValidator) planBatch(ci *CertenIntent, commitHeight uint64) (*batch
 	}
 	if len(chains) == 0 {
 		return nil, refuse(fmt.Errorf("intent %s has no legs", ci.IntentID))
+	}
+	for _, ch := range chains {
+		if supportedchains.IsMidnight(ch) {
+			return bv.planMidnight(ci, chains)
+		}
 	}
 
 	// Executed as it declares, or refused with the declaration (declared_semantics.go).

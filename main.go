@@ -1,6 +1,8 @@
 package main
 
 import (
+	"github.com/certen/independant-validator/pkg/midnightlane"
+
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -726,6 +728,8 @@ func main() {
 	// orchestrator is created later in startValidator and published via the atomic pointer;
 	// this closure reads it at request time. Without this route, peers' POSTs to
 	// /api/unified/attestation/request 404'd and the cycle fell back to one self-attestation.
+	// Midnight peer signing (midnight_wiring.go): a member's leader asks for this validator's JubJub signature.
+	mux.HandleFunc(midnightlane.SignPath, serveMidnightSign)
 	mux.HandleFunc("/api/unified/attestation/request", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -1977,7 +1981,17 @@ func startValidator(
 	}
 	log.Printf("🔄 [Unified] Initializing Unified Multi-Chain Orchestrator...")
 
-	strategyRegistry, registryErr := initializeStrategyRegistry(cfg, blsKeyManager, resolver)
+	// Midnight networks (midnight_wiring.go): their lane, wired into consensus before any round can queue a member.
+	mnWiring, mnErr := wireMidnight(context.Background(), cfg, validator, validatorApp)
+	if mnErr != nil {
+		return nil, nil, fmt.Errorf("midnight: %w", mnErr)
+	}
+	var mnEndpoints []strategy.MidnightEndpoint
+	if mnWiring != nil {
+		mnEndpoints = mnWiring.endpoints
+	}
+
+	strategyRegistry, registryErr := initializeStrategyRegistry(cfg, blsKeyManager, resolver, mnEndpoints)
 	if registryErr != nil {
 		return nil, nil, fmt.Errorf("proof cycle: strategy registry cannot be created: %w", registryErr)
 	}
@@ -2041,6 +2055,7 @@ func startValidator(
 		MemberLookup:             stack.Mempool.FindMember,
 		NonSettlementChain:       execution.NonSettlementChainFromResolver(resolver),
 		NonSettlements:           nonSettlements,
+		Midnight:                 midnightSettlementsOf(mnWiring),
 		OutcomeTrees:             stack.OutcomeTrees,
 		MemberOutcomes:           memberOutcomes,
 		ProofCompletions:         proofCompletions,
@@ -2062,6 +2077,10 @@ func startValidator(
 	// requests to it (UnifiedOrchestrator.HandlePeerAttestationRequest).
 	unifiedOrchestratorForAttestation.Store(unifiedOrchestrator)
 	go unifiedOrchestrator.RunNonSettlements(context.Background(), time.Minute)
+	if mnWiring != nil {
+		midnightLaneForHTTP.Store(mnWiring.lane)
+		go mnWiring.lane.Run(context.Background())
+	}
 	// AGT-F11: a layer 5 whose anchor block could not be read at proof time gets its anchor reference once the anchor
 	// receipt is readable (same mismatch refusal), every 10 minutes, at most 50 rows from the last 7 days per pass.
 	if batchComponents != nil && batchComponents.Repos != nil && batchComponents.Repos.ProofArtifacts != nil {
@@ -2383,6 +2402,7 @@ func initializeStrategyRegistry(
 	cfg *config.Config,
 	blsKeyManager *bls.KeyManager,
 	resolver *execution.EVMChainResolverImpl,
+	midnightEndpoints []strategy.MidnightEndpoint,
 ) (*strategy.Registry, error) {
 	settled := resolver.Chains()
 	sort.Slice(settled, func(i, j int) bool { return settled[i] < settled[j] })
@@ -2400,6 +2420,7 @@ func initializeStrategyRegistry(
 		EthPrivateKey:    cfg.EthPrivateKey,
 		SettlementChains: settled,
 		Chains:           chains,
+		Midnight:         midnightEndpoints,
 		Logger:           log.New(log.Writer(), "[StrategyRegistry] ", log.LstdFlags),
 	})
 }

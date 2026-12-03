@@ -28,6 +28,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/certen/independant-validator/pkg/supportedchains"
 	"strconv"
 	"strings"
 	"time"
@@ -318,6 +319,11 @@ func (o *UnifiedOrchestrator) resolveAnchorBinding(
 	}
 	obs := result.ObservationResults[0]
 	binding := member
+	if binding == nil && result.ChainID != "" && isMidnightChainID(result.ChainID) {
+		logfPrintf("ℹ️ [L5-PERSIST] proof %s: a Midnight member is never batched or anchored - its execution proof is "+
+			"component 5 (5_execution_proof_midnight); no L5 row", proofID)
+		return nil, nil
+	}
 	if binding == nil {
 		// Every member settles through the batch path and has a canonical row; one without it has no
 		// place in any anchored tree that can be stated. It used to be written as a one-member tree of
@@ -473,6 +479,11 @@ func (o *UnifiedOrchestrator) batchPlacement(ctx context.Context, intentID, accu
 	if o.config.Repos == nil || o.config.Repos.ProofArtifacts == nil {
 		return nil, fmt.Errorf("no proof-artifact repository is wired to read the member's batch placement")
 	}
+	if supportedchains.IsMidnight(chainID) {
+		// A Midnight member is never batched (its leaf is signed directly; docs/design/MIDNIGHT-EXECUTOR.md): it has no
+		// placement to read, and its having none is not a fault.
+		return nil, nil
+	}
 	b, err := o.config.Repos.ProofArtifacts.GetLayer5Binding(ctx, intentID, accumTxHash, chainID)
 	if errors.Is(err, database.ErrNoBatchBinding) {
 		logfPrintf("🚨 [BATCH-PLACEMENT] intent %s on chain %d has no canonical batch row: its leaf, path and "+
@@ -510,4 +521,10 @@ func checkBatchPlacement(b *database.Layer5Binding) error {
 		return fmt.Errorf("leaf %x… does not reach root %x… by its path", b.LeafHash[:8], b.BatchRoot[:8])
 	}
 	return nil
+}
+
+// isMidnightChainID is whether a strategy's string chain id names a Midnight network.
+func isMidnightChainID(id string) bool {
+	n, err := strconv.ParseInt(id, 10, 64)
+	return err == nil && supportedchains.IsMidnight(n)
 }

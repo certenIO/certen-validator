@@ -273,6 +273,15 @@ type CertenDataEntry struct {
 	// OUTCOME (appended last, only when set): a result that is not a transaction's.
 	Outcome       string `json:"outcome,omitempty"`
 	OutcomeReason string `json:"outcome_reason,omitempty"`
+
+	// MIDNIGHT SETTLEMENT (appended last, only on a Midnight member's settlement record). A Midnight member is
+	// settled by one call, its CERTEN account contract's execute, with no anchor and no function selector: step 3's
+	// contract is the account (64 hex), steps 1 and 2, anchor_contract, function_selector, tx_from and the EVM roots
+	// are empty, and these state the call. tx_hash and block_hash are Midnight's own (64 hex, no 0x).
+	MidnightAccount    string `json:"midnight_account,omitempty"`
+	MidnightEntryPoint string `json:"midnight_entry_point,omitempty"`
+	MidnightLeaf       string `json:"midnight_leaf,omitempty"`
+	MidnightBlockTime  int64  `json:"midnight_block_time,omitempty"` // the block's timestamp, milliseconds
 }
 
 // LegProofEntry contains per-leg proof summary for multi-leg intents
@@ -390,6 +399,10 @@ type ComprehensiveProofContext struct {
 	// StepsError is why the step entries could not be derived (settlementSteps); nothing is stated
 	// in their place.
 	StepsError error `json:"-"`
+	// MidnightNetwork is set for a member on a Midnight network: the record states no EVM anchor, selector, sender or
+	// roots, which Midnight does not have. Midnight is its one settlement call (midnightSettlementSteps), when settled.
+	MidnightNetwork bool                    `json:"-"`
+	Midnight        *MidnightSettlementStep `json:"midnight,omitempty"`
 
 	// Event verification
 	EventsHash           [32]byte `json:"events_hash"`
@@ -596,6 +609,24 @@ func (b *SyntheticTxBuilder) BuildFromBundleWithContext(bundle *AttestationBundl
 
 		// Proof artifact ID for PostgreSQL lookup
 		dataEntry.ProofArtifactID = ctx.ProofArtifactID
+
+		// Midnight has no anchor, no function selector, no transaction sender (anyone relays an account's execute)
+		// and no EVM state, receipts or transactions roots: none is stated, rather than a zero address or root that
+		// reads like one. Its settlement call is stated by the midnight_* entries.
+		if ctx.MidnightNetwork {
+			dataEntry.AnchorContract, dataEntry.FunctionSelector = "", ""
+			dataEntry.Step1Selector, dataEntry.Step1Contract, dataEntry.Step1IntentHash = "", "", ""
+			dataEntry.Step2Selector, dataEntry.Step2Contract, dataEntry.Step3Selector = "", "", ""
+			dataEntry.TxFrom = ""
+			dataEntry.StateRoot, dataEntry.ReceiptsRoot, dataEntry.TransactionsRoot = "", "", ""
+		}
+		if m := ctx.Midnight; m != nil {
+			dataEntry.Step3Contract = m.Account
+			dataEntry.MidnightAccount = m.Account
+			dataEntry.MidnightEntryPoint = m.EntryPoint
+			dataEntry.MidnightLeaf = m.Leaf
+			dataEntry.MidnightBlockTime = m.BlockTimeMillis
+		}
 	}
 
 	// Populate multi-leg fields from bundle LegResults

@@ -18,6 +18,7 @@ import (
 
 	attestation "github.com/certen/independant-validator/pkg/attestation/strategy"
 	"github.com/certen/independant-validator/pkg/ethproof"
+	"github.com/certen/independant-validator/pkg/midnight"
 )
 
 // =============================================================================
@@ -63,7 +64,7 @@ func (p ChainPlatform) IsValid() bool {
 	switch p {
 	case ChainPlatformEVM, ChainPlatformCosmWasm, ChainPlatformSolana,
 		ChainPlatformMove, ChainPlatformTON, ChainPlatformNEAR,
-		ChainPlatformCardano:
+		ChainPlatformCardano, ChainPlatformMidnight:
 		return true
 	default:
 		return false
@@ -76,6 +77,11 @@ func (p ChainPlatform) DefaultAttestationScheme() attestation.AttestationScheme 
 	case ChainPlatformEVM:
 		// BLS for EVM: the batch quorum and batch outcome aggregates are ZK-verified on chain; the per-result Phase 8
 		// aggregate is verified off chain (see AttestationSchemeBLS12381, RB5-F13)
+		return attestation.AttestationSchemeBLS12381
+	case ChainPlatformMidnight:
+		// Phase 8 on Midnight is the same off-chain BLS result attestation as on EVM: no contract is sent it. What a
+		// Midnight account checks in-circuit is the separate JubJub Schnorr quorum over a member's leaf
+		// (pkg/midnight), which authorizes execution, not the attestation of its result.
 		return attestation.AttestationSchemeBLS12381
 	case ChainPlatformCosmWasm, ChainPlatformSolana, ChainPlatformMove,
 		ChainPlatformTON, ChainPlatformNEAR, ChainPlatformCardano:
@@ -414,6 +420,11 @@ type ObservationResult struct {
 	// finished in the background, so it may be absent here; the ethproof store is authoritative. It is NOT an input of
 	// ResultHash (computeResultHash) or of the attestation: its bytes depend on which provider still served the state.
 	ReplayGuard *ethproof.ReplayGuardEvidence `json:"replay_guard,omitempty"`
+
+	// Midnight is a Midnight observation (ChainPlatformMidnight): the transaction, its block, its contract calls with the
+	// state each left, and its unshielded outputs, all read from this validator's own indexer and checked final on its
+	// own node. ResultHash is its ResultHash. Nil on every other platform.
+	Midnight *midnight.Observation `json:"midnight,omitempty"`
 }
 
 // =============================================================================

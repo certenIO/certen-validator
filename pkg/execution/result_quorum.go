@@ -13,6 +13,7 @@ import (
 
 	attestation "github.com/certen/independant-validator/pkg/attestation/strategy"
 	"github.com/certen/independant-validator/pkg/consensus"
+	"github.com/certen/independant-validator/pkg/supportedchains"
 )
 
 // =============================================================================
@@ -39,12 +40,24 @@ import (
 // counted against: the same on-chain registry the pre-execution batch quorum reads.
 type ResultQuorumRegistryFn func(ctx context.Context, chainID string) (map[string]consensus.ValidatorRegistryEntry, error)
 
-// ResultQuorumRegistryFromChains reads the registry from the anchor each chain's resolver names.
+// ResultQuorumRegistryFromChains reads the registry from the anchor each chain's resolver names. A Midnight chain has
+// no anchor and no registry of its own: its result is counted against resultQuorumRegistryChain's EVM chain.
 func ResultQuorumRegistryFromChains(chains EVMChainResolver) ResultQuorumRegistryFn {
 	return func(ctx context.Context, chainID string) (map[string]consensus.ValidatorRegistryEntry, error) {
 		id, ok := new(big.Int).SetString(strings.TrimSpace(chainID), 10)
 		if !ok || !id.IsInt64() {
 			return nil, fmt.Errorf("chain id %q is not a decimal EVM chain id", chainID)
+		}
+		if supportedchains.IsMidnight(id.Int64()) {
+			registryChain, err := resultQuorumRegistryChain(id.Int64(), supportedchains.EnabledFromEnv)
+			if err != nil {
+				return nil, err
+			}
+			ecm, anchor, err := chains.ManagerForChain(registryChain)
+			if err != nil {
+				return nil, fmt.Errorf("resolving chain %d, whose registry Midnight chain %s is counted against: %w", registryChain, chainID, err)
+			}
+			return ReadValidatorRegistry(ctx, ecm, anchor)
 		}
 		ecm, anchor, err := chains.ManagerForChain(id.Int64())
 		if err != nil {
@@ -52,6 +65,36 @@ func ResultQuorumRegistryFromChains(chains EVMChainResolver) ResultQuorumRegistr
 		}
 		return ReadValidatorRegistry(ctx, ecm, anchor)
 	}
+}
+
+// resultQuorumRegistryChain is the chain whose anchor holds the validator registry a result on chainID is counted
+// against. An EVM chain is its own.
+//
+// A Midnight network has no anchor contract and no BLS registry: its accounts hold the validators' JubJub set, which
+// the Phase 8 BLS result attestation is not signed with. Owner-approved design: a Midnight result's Phase 8 BLS
+// attestation is counted against the validator registry of the LOWEST enabled EVM settlement chain
+// (CERTEN_SETTLEMENT_CHAINS, ascending, first id). Every validator carries the same CERTEN_SETTLEMENT_CHAINS, so every
+// validator counts against the same registry, and CERTEN's BLS validator set is the same set on every chain it
+// anchors on.
+func resultQuorumRegistryChain(chainID int64, enabledEVM func() ([]int64, error)) (int64, error) {
+	if !supportedchains.IsMidnight(chainID) {
+		return chainID, nil
+	}
+	ids, err := enabledEVM()
+	if err != nil {
+		return 0, fmt.Errorf("Midnight chain %d counts its result quorum against the lowest enabled EVM settlement chain's registry: %w", chainID, err)
+	}
+	if len(ids) == 0 {
+		return 0, fmt.Errorf("Midnight chain %d counts its result quorum against the lowest enabled EVM settlement chain's registry, and %s enables none",
+			chainID, supportedchains.EnabledEnv)
+	}
+	lowest := ids[0]
+	for _, id := range ids[1:] {
+		if id < lowest {
+			lowest = id
+		}
+	}
+	return lowest, nil
 }
 
 // ExcludedResultAttestation is an attestation that did not count toward the quorum, and why.

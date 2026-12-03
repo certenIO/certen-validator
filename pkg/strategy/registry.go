@@ -33,6 +33,10 @@ var platformSchemes = map[chain.ChainPlatform]attestation.AttestationScheme{
 	// BLS12-381 for EVM chains, whose batch quorum and batch outcome aggregates are ZK-verified on chain; the
 	// per-result Phase 8 aggregate this scheme's strategy folds is verified off chain (AttestationSchemeBLS12381, RB5-F13)
 	chain.ChainPlatformEVM: attestation.AttestationSchemeBLS12381,
+	// BLS12-381 for Midnight too: the Phase 8 result aggregate is the same off-chain attestation. What a Midnight account
+	// checks in-circuit is the separate JubJub Schnorr quorum over a member's leaf (pkg/midnight), which authorizes the
+	// execution, not the attestation of its result.
+	chain.ChainPlatformMidnight: attestation.AttestationSchemeBLS12381,
 }
 
 // NewRegistry creates an empty strategy registry

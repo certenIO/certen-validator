@@ -261,6 +261,13 @@ type ExecutionPayload struct {
 	ExpectedEvents []ExpectedEventPayload `json:"expectedEvents,omitempty"`
 	// RB-5: storage-slot effects the call must produce, proven against stateRoot.
 	ExpectedState []ExpectedStatePayload `json:"expectedState,omitempty"`
+
+	// Midnight legs only (pkg/midnight commitment.go). TargetKind says what Target is: "user" (an unshielded user
+	// address, 32 bytes) or "contract" (a contract address, 32 bytes). Token is the unshielded token type, 32-byte hex;
+	// empty is NIGHT, the native token. ExecutionCommitment is then midnight.ExecutionCommitment over the chain, the
+	// recipient, the token and the amount.
+	TargetKind string `json:"targetKind,omitempty"`
+	Token      string `json:"token,omitempty"`
 }
 
 // ExpectedEventPayload is a committed event the call must emit (RB-4).

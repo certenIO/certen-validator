@@ -29,7 +29,7 @@ var ErrUnsupportedTargetChain = errors.New("unsupported target chain")
 
 // IsSupportedTargetChain reports whether CERTEN executes on the chain: catalogued and enabled (supportedchains.IsEnabled).
 func IsSupportedTargetChain(chainID int64) bool {
-	return supportedchains.IsEnabled(chainID)
+	return supportedchains.IsEnabled(chainID) || supportedchains.IsMidnightEnabled(chainID)
 }
 
 // CheckIntentTargetChains refuses an intent unless every leg names an enabled chain, and names the same chain in its
@@ -51,13 +51,25 @@ func CheckIntentTargetChains(ci *CertenIntent) error {
 		// The validator does not start with an unreadable enabled set (the batch path refuses it at boot).
 		return fmt.Errorf("%w: the enabled chains cannot be read: %v", ErrUnsupportedTargetChain, err)
 	}
+	midnightOn, err := supportedchains.MidnightEnabledFromEnv()
+	if err != nil {
+		return fmt.Errorf("%w: the enabled Midnight networks cannot be read: %v", ErrUnsupportedTargetChain, err)
+	}
 	on := map[int64]bool{}
 	for _, id := range enabled {
+		on[id] = true
+	}
+	for _, id := range midnightOn {
 		on[id] = true
 	}
 	for i, leg := range env.Legs {
 		if leg.ChainID == 0 {
 			return fmt.Errorf("%w: leg %d names no chain ID", ErrUnsupportedTargetChain, i)
+		}
+		if supportedchains.IsMidnight(leg.ChainID) && !on[leg.ChainID] {
+			c, _ := supportedchains.LookupMidnight(leg.ChainID)
+			return fmt.Errorf("%w: leg %d targets Midnight network %d (%s), which is not enabled on this network (%s)",
+				ErrUnsupportedTargetChain, i, leg.ChainID, c.Name, supportedchains.MidnightEnabledEnv)
 		}
 		if !on[leg.ChainID] {
 			if c, catalogued := supportedchains.Lookup(leg.ChainID); catalogued {

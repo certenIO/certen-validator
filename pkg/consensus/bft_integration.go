@@ -2,6 +2,10 @@
 package consensus
 
 import (
+	"github.com/certen/independant-validator/pkg/midnight"
+
+	"github.com/certen/independant-validator/pkg/supportedchains"
+
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
@@ -434,6 +438,9 @@ type BFTValidator struct {
 	// validator whose batch stack cannot be assembled (RB5-F26: this comment used to describe a
 	// fallback that no longer exists).
 	batchEnqueuer BatchEnqueuer
+
+	// midnightLane settles members on Midnight networks (midnight_member.go); nil refuses them as unavailable.
+	midnightLane MidnightLane
 
 	// Entitlement store, used at Phase 3 to attach proof that the submitting ADI
 	// may have CERTEN spend on this intent. nil when the gate is not configured,
@@ -2873,11 +2880,26 @@ func (bv *BFTValidator) buildExecutionCommitmentFromIntent(certenIntent *CertenI
 	// can never state a target or value the settlement would not execute (a malformed or non-EVM target is
 	// an error, not a base58 decode or an unvalidated HexToAddress; RB3-F69).
 	leg := member[0]
-	parsed, _, _, _, perr := MemberLegsForChain(certenIntent, chainID)
-	if perr != nil {
-		return nil, fmt.Errorf("intent %s member on chain %d: %w", certenIntent.IntentID, chainID, perr)
+	var finalTarget, finalValue string
+	if supportedchains.IsMidnight(chainID) {
+		// A Midnight member, read by the same MidnightMemberFor its lane executes: the recipient (32 bytes, with its
+		// kind) and the amount it moves.
+		m, merr := MidnightMemberFor(certenIntent, chainID, certenIntent.BlockTime)
+		if merr != nil {
+			return nil, fmt.Errorf("intent %s member on Midnight %d: %w", certenIntent.IntentID, chainID, merr)
+		}
+		kind := midnight.TargetKindUser
+		if m.Recipient.Contract {
+			kind = midnight.TargetKindContract
+		}
+		finalTarget, finalValue = kind+":"+hex.EncodeToString(m.Recipient.Address[:]), m.Amount.String()
+	} else {
+		parsed, _, _, _, perr := MemberLegsForChain(certenIntent, chainID)
+		if perr != nil {
+			return nil, fmt.Errorf("intent %s member on chain %d: %w", certenIntent.IntentID, chainID, perr)
+		}
+		finalTarget, finalValue = common.BytesToAddress(parsed[0].Target[:]).Hex(), parsed[0].Value.String()
 	}
-	finalTarget, finalValue := common.BytesToAddress(parsed[0].Target[:]).Hex(), parsed[0].Value.String()
 
 	commitment := map[string]interface{}{
 		"bundleID":    hex.EncodeToString(bundleID[:]),
