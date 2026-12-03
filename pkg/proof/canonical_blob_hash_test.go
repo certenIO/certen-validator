@@ -3,6 +3,7 @@ package proof
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -17,7 +18,7 @@ type testVector struct {
 
 func TestComputeCanonical4BlobHash_GoldenVectors(t *testing.T) {
 	// Load golden test vectors shared with TypeScript
-	vectorPath := "../../../certen-contracts/test/vectors/operation_id_test_vectors.json"
+	vectorPath := operationIDVectorPath()
 	data, err := os.ReadFile(vectorPath)
 	if err != nil {
 		t.Fatalf("a committed test input is missing (RB3-F83): Golden test vectors not found at %s: %v", vectorPath, err)
@@ -79,4 +80,28 @@ func TestComputeCanonical4BlobHash_LengthPrefixPreventsAmbiguity(t *testing.T) {
 	if hashA == hashB {
 		t.Error("Length prefix failed to differentiate ambiguous blob boundary")
 	}
+}
+
+// operationIDVectorPath finds the shared vectors the way the other cross-repo tests do: CERTEN_CONTRACTS_DIR names the
+// certen-contracts checkout (CI checks it out inside the workspace), else the nearest certen-contracts beside an
+// ancestor of the working directory. The old fixed "../../../certen-contracts" matched only one local layout.
+func operationIDVectorPath() string {
+	rel := filepath.Join("test", "vectors", "operation_id_test_vectors.json")
+	if root := os.Getenv("CERTEN_CONTRACTS_DIR"); root != "" {
+		return filepath.Join(root, rel)
+	}
+	if dir, err := os.Getwd(); err == nil {
+		for {
+			candidate := filepath.Join(dir, "certen-contracts", rel)
+			if _, err := os.Stat(candidate); err == nil {
+				return candidate
+			}
+			parent := filepath.Dir(dir)
+			if parent == dir {
+				break
+			}
+			dir = parent
+		}
+	}
+	return filepath.Join("..", "..", "..", "certen-contracts", rel)
 }

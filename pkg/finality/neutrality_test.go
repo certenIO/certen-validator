@@ -386,6 +386,10 @@ var allowedDirectRequirements = map[string]string{
 	// RB11-F1: the Adiri record digest (BLAKE3), promoted from indirect without a version change (see
 	// TestGoModKeepsEveryRequirementVersionOfTheFrameworkBase)
 	"lukechampine.com/blake3": "v1.2.1",
+	// RB10-S6 (s6replay3 vectors, uint256 storage words) and RB12 (the Arbitrum/Base batch-index metric tests read
+	// prometheus/client_model): both were imported directly by committed code while go.mod still marked them indirect,
+	// which `go mod tidy` corrects. Promoted from indirect without a version change.
+	"github.com/holiman/uint256": "v1.3.2", "github.com/prometheus/client_model": "v0.6.2",
 }
 
 func TestGoModDirectRequirementsAreTheBaseSetPlusTheNamedAdditions(t *testing.T) {

@@ -29,7 +29,8 @@ func TestMaxUncompressedBatchIsBoundedByNitrosLimit(t *testing.T) {
 	if err := json.Unmarshal(finality.EmbeddedPinsBytes(), &shipped); err != nil {
 		t.Fatal(err)
 	}
-	if shipped.Arb.Max != 16777216 || shipped.Arb.Max != MaxUncompressedBatchLimit {
+	// Two separate facts, so vet does not read them as one value compared against two equal constants ("suspect or").
+	if MaxUncompressedBatchLimit != 16777216 || shipped.Arb.Max != MaxUncompressedBatchLimit {
 		t.Fatalf("the shipped pin %d, the limit %d: the shipped value is 16777216 and is the limit", shipped.Arb.Max, MaxUncompressedBatchLimit)
 	}
 	with := func(v string) *finality.Pins {
