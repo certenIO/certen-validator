@@ -3,6 +3,8 @@
 package execution
 
 import (
+	"github.com/certen/independant-validator/pkg/supportedchains"
+
 	"context"
 	"encoding/hex"
 	"errors"
@@ -63,12 +65,14 @@ const (
 // computed now, from this validator's copy while it still holds it; the attestation waits until the
 // chain is past the member's deadline.
 func (o *UnifiedOrchestrator) QueueNonSettlement(req *UnifiedProofCycleRequest) error {
-	if o.config.NonSettlements == nil || o.config.MemberLookup == nil || o.config.NonSettlementChain == nil {
-		return fmt.Errorf("intent %s: no non-settlement queue configured - its failure cannot be recorded", req.IntentID)
-	}
 	chainID, err := strconv.ParseInt(req.TargetChain, 10, 64)
 	if err != nil {
 		return fmt.Errorf("intent %s: target chain %q is not a chain id", req.IntentID, req.TargetChain)
+	}
+	midnightChain := supportedchains.IsMidnight(chainID)
+	if o.config.NonSettlements == nil || (!midnightChain && (o.config.MemberLookup == nil || o.config.NonSettlementChain == nil)) ||
+		(midnightChain && o.config.Midnight == nil) {
+		return fmt.Errorf("intent %s: no non-settlement queue configured - its failure cannot be recorded", req.IntentID)
 	}
 	opHex, _ := req.CommitmentData[commitmentNonSettlementOperationID].(string)
 	opBytes, err := hex.DecodeString(strings.TrimPrefix(opHex, "0x"))
@@ -77,13 +81,26 @@ func (o *UnifiedOrchestrator) QueueNonSettlement(req *UnifiedProofCycleRequest) 
 	}
 	var opID [32]byte
 	copy(opID[:], opBytes)
-	member, ok := o.config.MemberLookup(chainID, opID)
-	if !ok {
-		return fmt.Errorf("intent %s: its member on chain %d is not held here; its failure cannot be placed", req.IntentID, chainID)
-	}
-	facts, err := memberFacts(member)
-	if err != nil {
-		return fmt.Errorf("intent %s: %w", req.IntentID, err)
+	var facts NonSettlementFacts
+	if midnightChain {
+		f, ok, ferr := o.config.Midnight.MemberFacts(chainID, opID)
+		if ferr != nil {
+			return fmt.Errorf("intent %s: %w", req.IntentID, ferr)
+		}
+		if !ok {
+			return fmt.Errorf("intent %s: its member on Midnight %d is not held here; its failure cannot be placed", req.IntentID, chainID)
+		}
+		facts = f
+	} else {
+		member, ok := o.config.MemberLookup(chainID, opID)
+		if !ok {
+			return fmt.Errorf("intent %s: its member on chain %d is not held here; its failure cannot be placed", req.IntentID, chainID)
+		}
+		f, ferr := memberFacts(member)
+		if ferr != nil {
+			return fmt.Errorf("intent %s: %w", req.IntentID, ferr)
+		}
+		facts = f
 	}
 	reason, _ := req.CommitmentData["reason"].(string)
 	refusal, _ := req.CommitmentData["refusal"].(string)
@@ -139,7 +156,14 @@ func (o *UnifiedOrchestrator) processNonSettlements(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		claim, obs, err := observeNonSettlementAt(ctx, o.config.NonSettlementChain, rec.Facts, rec.Cause, rec.ClaimBlock)
+		var claim *NonSettlementClaim
+		var obs *chain.ObservationResult
+		var err error
+		if supportedchains.IsMidnight(rec.Facts.ChainID) {
+			claim, obs, err = observeMidnightNonSettlementAt(ctx, o.config.Midnight, rec.Facts, rec.Cause, rec.ClaimBlock)
+		} else {
+			claim, obs, err = observeNonSettlementAt(ctx, o.config.NonSettlementChain, rec.Facts, rec.Cause, rec.ClaimBlock)
+		}
 		if err == nil && rec.ClaimBlock == 0 {
 			// Pinned from now on, durably: a restart must not move the claim either (RB5-F46).
 			rec.ClaimBlock = claim.Block
@@ -276,9 +300,6 @@ func (o *UnifiedOrchestrator) handlePeerNonSettlement(ctx context.Context, req *
 	if msg.IntentID == "" || msg.ResultHash == ([32]byte{}) {
 		return fail("non-settlement message missing intent id or result hash")
 	}
-	if o.config.MemberLookup == nil || o.config.NonSettlementChain == nil {
-		return fail("this validator cannot verify a non-settlement (not configured)")
-	}
 	if msg.TargetChain != strconv.FormatInt(c.ChainID, 10) {
 		return fail(fmt.Sprintf("non-settlement for chain %d names target chain %q", c.ChainID, msg.TargetChain))
 	}
@@ -288,6 +309,12 @@ func (o *UnifiedOrchestrator) handlePeerNonSettlement(ctx context.Context, req *
 	}
 	var opID [32]byte
 	copy(opID[:], opBytes)
+	if supportedchains.IsMidnight(c.ChainID) {
+		return o.handlePeerMidnightNonSettlement(ctx, req, opID, fail, notYet)
+	}
+	if o.config.MemberLookup == nil || o.config.NonSettlementChain == nil {
+		return fail("this validator cannot verify a non-settlement (not configured)")
+	}
 	// This validator's own facts of the member: its queued copy, or - once the member has left its queues (its settlement
 	// was sent) - the tree it kept and signed (RB7 D7: a settlement that never reached the finalized chain is handed to
 	// its non-settlement by Phase 7).

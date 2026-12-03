@@ -22,6 +22,7 @@ import (
 	chain "github.com/certen/independant-validator/pkg/chain/strategy"
 	"github.com/certen/independant-validator/pkg/crypto/bls"
 	"github.com/certen/independant-validator/pkg/ethrpc"
+	"github.com/certen/independant-validator/pkg/midnight"
 	"github.com/certen/independant-validator/pkg/supportedchains"
 )
 
@@ -37,6 +38,12 @@ var supportedNetworks = func() map[int64]string {
 	}
 	return out
 }()
+
+// MidnightEndpoint is one enabled Midnight network as this validator observes it.
+type MidnightEndpoint struct {
+	ChainID   int64
+	Endpoints midnight.Endpoints
+}
 
 // requiredConfirmations is the depth Phase 7 waits for on each supported chain.
 const requiredConfirmations = 2
@@ -66,6 +73,10 @@ type RegistryConfig struct {
 	// Chains is every settlement chain's endpoint, exactly once.
 	Chains []ChainEndpoint
 
+	// Midnight is every enabled Midnight network's endpoints (CERTEN_MIDNIGHT_CHAINS), exactly once each: this
+	// validator's own indexer and node, which every Midnight observation is read from.
+	Midnight []MidnightEndpoint
+
 	Logger *log.Logger
 }
 
@@ -73,7 +84,16 @@ type RegistryConfig struct {
 // "evm-<id>" form the batch path records on anchor rows; anything else - a network name, an
 // unsupported chain - is refused rather than guessed at.
 func ChainKey(chain string) (string, error) {
-	s := strings.TrimPrefix(strings.TrimSpace(chain), "evm-")
+	s := strings.TrimSpace(chain)
+	if m := strings.TrimPrefix(s, "midnight-"); m != s {
+		// The label a Midnight member's settlement records (consensus RunMidnightMemberAttestation).
+		id, err := strconv.ParseInt(m, 10, 64)
+		if err != nil || !supportedchains.IsMidnight(id) {
+			return "", fmt.Errorf("chain %q is not a Midnight network", chain)
+		}
+		return strconv.FormatInt(id, 10), nil
+	}
+	s = strings.TrimPrefix(s, "evm-")
 	id, err := strconv.ParseInt(s, 10, 64)
 	if err != nil {
 		return "", fmt.Errorf("chain %q is not a chain id", chain)
@@ -85,6 +105,9 @@ func ChainKey(chain string) (string, error) {
 }
 
 func isSupported(id int64) bool {
+	if supportedchains.IsMidnight(id) {
+		return true
+	}
 	for _, s := range SupportedChainIDs {
 		if s == id {
 			return true
@@ -188,6 +211,33 @@ func InitializeRegistry(cfg *RegistryConfig) (*Registry, error) {
 		}
 		if cfg.Logger != nil {
 			cfg.Logger.Printf("✅ chain %d (%s) observed at anchor %s", id, supportedNetworks[id], c.Anchor.Hex())
+		}
+	}
+
+	seen := map[int64]bool{}
+	for _, m := range cfg.Midnight {
+		c, ok := supportedchains.LookupMidnight(m.ChainID)
+		if !ok {
+			return nil, fmt.Errorf("chain %d is not a Midnight network", m.ChainID)
+		}
+		if seen[m.ChainID] {
+			return nil, fmt.Errorf("Midnight network %d is configured twice", m.ChainID)
+		}
+		seen[m.ChainID] = true
+		key := strconv.FormatInt(m.ChainID, 10)
+		cc := &chain.ChainConfig{
+			Platform: chain.ChainPlatformMidnight, ChainID: key, NetworkName: c.Name, RequiredConfirmations: 1, Enabled: true,
+			AttestationScheme: attestation.AttestationSchemeBLS12381,
+		}
+		mn, err := chain.NewMidnightStrategy(cc, m.Endpoints)
+		if err != nil {
+			return nil, fmt.Errorf("Midnight network %d: %w", m.ChainID, err)
+		}
+		if err := registry.RegisterChainStrategy(key, cc, mn); err != nil {
+			return nil, fmt.Errorf("register Midnight network %d: %w", m.ChainID, err)
+		}
+		if cfg.Logger != nil {
+			cfg.Logger.Printf("✅ Midnight network %d (%s) observed through its indexer and node", m.ChainID, c.Name)
 		}
 	}
 

@@ -82,6 +82,9 @@ type NonSettlementFacts struct {
 	Account     common.Address `json:"account"`
 	Leaf        [32]byte       `json:"leaf"`
 	Deadline    time.Time      `json:"deadline"`
+	// MidnightAccount is, for a member on a Midnight network, its account contract (64 lowercase hex); Account is then
+	// zero. Empty on every other chain.
+	MidnightAccount string `json:"midnight_account,omitempty"`
 }
 
 // memberFacts computes a member's non-settlement facts.

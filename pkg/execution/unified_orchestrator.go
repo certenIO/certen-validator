@@ -93,6 +93,10 @@ type UnifiedOrchestratorConfig struct {
 	// This is used to query signatureBooks from transactions for accurate governance_proof_levels
 	AccumulateQueryClient AccumulateQueryClient
 
+	// Midnight verifies settlements and non-settlements on Midnight networks (the Midnight lane, pkg/midnightlane).
+	// Nil: every Midnight cycle is refused by name.
+	Midnight MidnightSettlements
+
 	// Callbacks
 	OnCycleComplete func(*UnifiedProofCycleResult)
 	OnCycleFailed   func(*UnifiedProofCycleResult, error)
@@ -387,6 +391,9 @@ type activeCycle struct {
 	// SettlementProof is the gate's own observation of that settlement: included in its block (tx and
 	// receipt proofs verified) and bound to the member, whatever its outcome.
 	SettlementProof *ExternalChainResult
+	// MidnightSettlement is, on a Midnight network, what the gate proved instead of SettlementProof: the member's
+	// transfer, its leaf consumed by the settlement's execute in finalized state (midnight_cycle.go).
+	MidnightSettlement *MidnightSettlement
 	// CommittedEffects is whether the member committed any effect (event or state) to prove.
 	CommittedEffects bool
 }
@@ -1162,6 +1169,9 @@ func sameVerifiedProofs(observations []*chain.ObservationResult, verified verifi
 // the member's settlement proves none of them, whatever it emitted. The gate records the settlement it
 // proved; Phase 8 attests that transaction and no other.
 func (o *UnifiedOrchestrator) verifyContractCallGate(ctx context.Context, cycle *activeCycle, chainStrategy chain.ChainExecutionStrategy) (verifiedCallProofs, error) {
+	if onMidnight(chainStrategy) {
+		return o.verifyMidnightGate(ctx, cycle, chainStrategy)
+	}
 	req := cycle.Request
 	legs, account, opID, err := o.signedMemberLegs(ctx, req.IntentID, req.AccumulateTxHash, req.AccumulateAccountURL, chainStrategy)
 	if err != nil {
@@ -1300,6 +1310,9 @@ func (o *UnifiedOrchestrator) peerVerifyCommittedEffect(ctx context.Context, msg
 	execTx, err := attestedSettlementTx(msg)
 	if err != nil {
 		return err
+	}
+	if onMidnight(chainStrategy) {
+		return o.peerVerifyMidnight(ctx, msg, chainStrategy, execTx, reverted)
 	}
 	legs, account, opID, err := o.signedMemberLegs(ctx, msg.IntentID, msg.AccumulateTxHash, msg.AccumulateAccountURL, chainStrategy)
 	if err != nil {
@@ -1442,8 +1455,15 @@ func (o *UnifiedOrchestrator) persistChainExecution(ctx context.Context, cycle *
 		}
 	}
 
-	// 3. PlatformData - default to empty object
+	// 3. PlatformData - default to empty object; a Midnight row carries its observation (midnightPlatformData)
 	var platformDataJSON json.RawMessage = []byte("{}")
+	if obs.Midnight != nil {
+		pd, err := midnightPlatformData(obs.Midnight)
+		if err != nil {
+			return uuid.Nil, fmt.Errorf("midnight platform data of %s: %w", obs.TxHash, err)
+		}
+		platformDataJSON = pd
+	}
 
 	// 4. Derive network name from chain ID
 	networkName := getNetworkName(cycle.Result.ChainID)
@@ -1491,10 +1511,14 @@ func (o *UnifiedOrchestrator) persistChainExecution(ctx context.Context, cycle *
 
 // getNetworkName returns the human-readable network name of a chain ID: a catalogued chain's canonical name
 // (supportedchains.Chain.Name - "ethereum-sepolia", "base-sepolia", "arbitrum-sepolia", "telcoin-adiri"), else the
-// name a retired chain was recorded under, else unknown-<id>.
+// name a retired chain was recorded under, else unknown-<id>. A Midnight network is named from its own catalogue
+// (supportedchains.MidnightChain.Name - "midnight-preprod", "midnight-local").
 func getNetworkName(chainID string) string {
 	if id, err := strconv.ParseInt(strings.TrimSpace(chainID), 10, 64); err == nil {
 		if c, ok := supportedchains.Lookup(id); ok {
+			return c.Name
+		}
+		if c, ok := supportedchains.LookupMidnight(id); ok {
 			return c.Name
 		}
 	}
@@ -2463,8 +2487,18 @@ func (o *UnifiedOrchestrator) buildComprehensiveProofContext(cycle *activeCycle)
 		}
 	}
 
-	// The three calls, as this member actually executed them (settlementSteps): never a template.
-	if steps, err := o.settlementSteps(req.TargetChain, result.ObservationResults); err == nil {
+	// The three calls, as this member actually executed them (settlementSteps): never a template. A Midnight member
+	// was settled by one call, its account's execute (midnightSettlementSteps): no anchor, no selector.
+	if targetID, perr := strconv.ParseInt(strings.TrimSpace(req.TargetChain), 10, 64); perr == nil && supportedchains.IsMidnight(targetID) {
+		ctx.MidnightNetwork = true
+		if step, err := midnightSettlementSteps(cycle.MidnightSettlement, result.ObservationResults); err == nil {
+			ctx.Midnight = step
+			ctx.Step3Contract = step.Account
+			ctx.TransferExecutedHash = step.TxHash
+		} else {
+			ctx.StepsError = err
+		}
+	} else if steps, err := o.settlementSteps(req.TargetChain, result.ObservationResults); err == nil {
 		ctx.Step1Contract, ctx.Step1Selector = steps.anchor.Hex(), steps.step1Selector
 		ctx.Step2Contract, ctx.Step2Selector = steps.anchor.Hex(), steps.step2Selector
 		ctx.Step3Contract, ctx.Step3Selector = steps.step3Contract, steps.step3Selector
@@ -3561,6 +3595,21 @@ func (o *UnifiedOrchestrator) generateAndPersistBundle(ctx context.Context, cycl
 				VerifiedBy:       obs.ObserverValidatorID,
 				VerifiedAt:       obs.ObservedAt,
 			})
+		} else if obs.Midnight != nil && cycle.NonSettlement == nil {
+			// Midnight has no receipts: its component 5 is the account state that consumed the member's leaf and the
+			// transaction's outputs, verifiable offline (proof.VerifyMidnightExecutionProof). A settlement the gate
+			// proved always has one; one that cannot be built contradicts the gate, and the bundle is not stored.
+			verifiedBy := obs.ObserverValidatorID
+			if verifiedBy == "" {
+				verifiedBy = o.config.ValidatorID
+			}
+			mp, err := midnightExecutionProof(cycle.MidnightSettlement, obs.Midnight, verifiedBy, obs.ObservedAt)
+			if err != nil {
+				return fmt.Errorf("cycle %s: Midnight execution proof: %w", cycle.CycleID, err)
+			}
+			if err := bundle.SetMidnightExecutionProof(mp); err != nil {
+				return fmt.Errorf("cycle %s: Midnight execution proof: %w", cycle.CycleID, err)
+			}
 		}
 	}
 

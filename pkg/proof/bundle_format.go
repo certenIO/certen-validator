@@ -83,6 +83,11 @@ type ProofComponents struct {
 	// names the transaction; this one lets a stranger check, off any RPC, that the receipt with
 	// these logs is in that block.
 	ExecutionProof *ExecutionProof `json:"5_execution_proof,omitempty"`
+
+	// Component 5 on Midnight, which has no receipts and no Patricia tries: the settlement transaction's execute on
+	// the member's CERTEN account contract, the account's serialized state after it (with the member's leaf
+	// consumed) and the transaction's unshielded outputs. Verify offline with VerifyMidnightExecutionProof.
+	MidnightExecutionProof *MidnightExecutionProof `json:"5_execution_proof_midnight,omitempty"`
 }
 
 // =============================================================================
@@ -132,6 +137,91 @@ func (b *CertenProofBundle) SetExecutionProof(p *ExecutionProof) {
 		p.VerifiedAt = time.Now().UTC()
 	}
 	b.ProofComponents.ExecutionProof = p
+}
+
+// MidnightFinalityStatement is the trust statement every Midnight component 5 carries (MIDNIGHT-EXECUTOR.md section
+// 6): what the component proves offline, and what it does not.
+const MidnightFinalityStatement = "attested: the block's finality is attested by the validator quorum, each validator " +
+	"reading it from its own independent Midnight node (chain_getFinalizedHead at or past block_height, the node's and " +
+	"the indexer's block hash equal); the GRANDPA justification of the block is not verified offline"
+
+// MidnightExecutionProof is component 5 on Midnight. Midnight hashes (tx_hash, block_hash) are 64 lowercase hex
+// without 0x, as Midnight writes them; every other byte string is lowercase hex without 0x. Amounts and output values
+// are decimal strings. block_time is the block's timestamp in milliseconds.
+type MidnightExecutionProof struct {
+	ChainID     uint64 `json:"chain_id"`
+	TxHash      string `json:"tx_hash"`
+	BlockHeight uint64 `json:"block_height"`
+	BlockHash   string `json:"block_hash"`
+	BlockTime   int64  `json:"block_time"`
+	// Status is the indexer's TransactionResultStatus; a settlement is SUCCESS.
+	Status     string `json:"status"`
+	EntryPoint string `json:"entry_point"`
+	// Account is the member's CERTEN account contract (32 bytes), whose execute this was.
+	Account string `json:"account"`
+	// Leaf is the member's transfer leaf (certen:mn:transfer:v1), recomputable from Transfer.
+	Leaf     string           `json:"leaf"`
+	Transfer MidnightTransfer `json:"transfer"`
+	// Calls are every contract call the transaction made, each with the contract's serialized state after it: the
+	// inputs of result_hash. ContractState is the account's state after the execute: the evidence of consumption.
+	Calls         []MidnightCall   `json:"calls"`
+	Outputs       []MidnightOutput `json:"outputs"`
+	ContractState string           `json:"contract_state"`
+	// ResultHash is the observation's result hash (midnight.Observation.ResultHash): what the Phase 8 quorum signed.
+	ResultHash string `json:"result_hash"`
+	// FinalizedHeight is the node's finalized head when the settlement was observed: at or past block_height.
+	FinalizedHeight uint64    `json:"finalized_height"`
+	Finality        string    `json:"finality"`
+	VerifiedBy      string    `json:"verified_by,omitempty"`
+	VerifiedAt      time.Time `json:"verified_at"`
+}
+
+// MidnightTransfer is the member's transfer: every field its leaf binds (midnight.Transfer).
+type MidnightTransfer struct {
+	ChainID       uint64 `json:"chain_id"`
+	Account       string `json:"account"`
+	ADIHash       string `json:"adi_hash"`
+	OperationID   string `json:"operation_id"`
+	AuthorityBook string `json:"authority_book"`
+	AuthorityPage uint64 `json:"authority_page"`
+	// Color is the unshielded token type (all zero: NIGHT).
+	Color  string `json:"color"`
+	Amount string `json:"amount"`
+	// RecipientKind is "user" or "contract".
+	RecipientKind string `json:"recipient_kind"`
+	Recipient     string `json:"recipient"`
+	NotBefore     uint64 `json:"not_before"`
+	NotAfter      uint64 `json:"not_after"`
+}
+
+// MidnightCall is one contract call of the transaction and the contract's serialized state after it.
+type MidnightCall struct {
+	Address    string `json:"address"`
+	EntryPoint string `json:"entry_point"`
+	State      string `json:"state"`
+}
+
+// MidnightOutput is one unshielded output the transaction created.
+type MidnightOutput struct {
+	Owner string `json:"owner"`
+	Token string `json:"token"`
+	Value string `json:"value"`
+}
+
+// SetMidnightExecutionProof attaches component 5 for a Midnight settlement. Nothing is attached unless the component
+// verifies offline (VerifyMidnightExecutionProof): a component that does not prove its own claims is not a proof.
+func (b *CertenProofBundle) SetMidnightExecutionProof(p *MidnightExecutionProof) error {
+	if p == nil {
+		return fmt.Errorf("no Midnight execution proof")
+	}
+	if err := VerifyMidnightExecutionProof(p); err != nil {
+		return err
+	}
+	if p.VerifiedAt.IsZero() {
+		p.VerifiedAt = time.Now().UTC()
+	}
+	b.ProofComponents.MidnightExecutionProof = p
+	return nil
 }
 
 // =============================================================================
@@ -529,11 +619,26 @@ func (b *CertenProofBundle) Validate() []string {
 		}
 	}
 
+	// A Midnight component 5 is checked in full: it is verifiable offline from its own fields.
+	if m := b.ProofComponents.MidnightExecutionProof; m != nil {
+		if err := VerifyMidnightExecutionProof(m); err != nil {
+			errors = append(errors, "5_execution_proof_midnight: "+err.Error())
+		}
+	}
+
 	return errors
 }
 
 // IsComplete returns true if all four proof components are present
+//
+// A Midnight member's bundle has no batch: its leaf is signed by the validators' quorum directly and checked by the
+// account itself (docs/design/MIDNIGHT-EXECUTOR.md in the midnight repo), so there is no Merkle inclusion and no anchor
+// to state. It is complete with its chained and governance proofs and a Midnight execution proof that verifies.
 func (b *CertenProofBundle) IsComplete() bool {
+	if m := b.ProofComponents.MidnightExecutionProof; m != nil {
+		return b.ProofComponents.ChainedProof != nil && b.ProofComponents.GovernanceProof != nil &&
+			VerifyMidnightExecutionProof(m) == nil
+	}
 	return b.ProofComponents.MerkleInclusion != nil &&
 		b.ProofComponents.AnchorReference != nil && b.ProofComponents.AnchorReference.State == "" &&
 		b.ProofComponents.ChainedProof != nil &&
@@ -542,12 +647,19 @@ func (b *CertenProofBundle) IsComplete() bool {
 
 // GetCompletionStatus returns which components are present
 func (b *CertenProofBundle) GetCompletionStatus() map[string]bool {
-	return map[string]bool{
+	status := map[string]bool{
 		"merkle_inclusion": b.ProofComponents.MerkleInclusion != nil,
 		"anchor_reference": b.ProofComponents.AnchorReference != nil,
 		"chained_proof":    b.ProofComponents.ChainedProof != nil,
 		"governance_proof": b.ProofComponents.GovernanceProof != nil,
 	}
+	if b.ProofComponents.MidnightExecutionProof != nil {
+		// No batch, so no Merkle inclusion or anchor to report (IsComplete).
+		delete(status, "merkle_inclusion")
+		delete(status, "anchor_reference")
+		status["midnight_execution_proof"] = VerifyMidnightExecutionProof(b.ProofComponents.MidnightExecutionProof) == nil
+	}
+	return status
 }
 
 // GetSize returns the approximate JSON size in bytes

@@ -1,6 +1,8 @@
 package consensus
 
 import (
+	"github.com/certen/independant-validator/pkg/supportedchains"
+
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -751,6 +753,16 @@ func settledChainOf(res *verification.AnchorExecutionResult) (int64, error) {
 		return 0, fmt.Errorf("no execution result")
 	}
 	n := strings.TrimSpace(strings.ToLower(res.Network))
+	if m := strings.TrimPrefix(n, "midnight-"); m != n {
+		id, err := strconv.ParseInt(m, 10, 64)
+		if err != nil || !supportedchains.IsMidnight(id) {
+			return 0, fmt.Errorf("settlement chain not identifiable from network %q", res.Network)
+		}
+		if !IsSupportedTargetChain(id) {
+			return 0, fmt.Errorf("Midnight network %d is not one CERTEN executes on", id)
+		}
+		return id, nil
+	}
 	id, err := strconv.ParseInt(strings.TrimPrefix(n, "evm-"), 10, 64)
 	if !strings.HasPrefix(n, "evm-") || err != nil {
 		return 0, fmt.Errorf("settlement chain not identifiable from network %q", res.Network)

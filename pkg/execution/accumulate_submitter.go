@@ -580,6 +580,15 @@ func (e *CertenDataEntry) ToDoubleHashFormat() [][]byte {
 		entries = append(entries, labeled("attestation_domain", e.AttestationDomain))
 	}
 
+	// MIDNIGHT SETTLEMENT - appended after everything else, and only on a Midnight member's settlement record, so no
+	// existing entry moves: the one call it was settled by (its account's execute), and the leaf that call consumed.
+	if e.MidnightAccount != "" {
+		entries = append(entries, labeled("midnight_account", e.MidnightAccount))
+		entries = append(entries, labeled("midnight_entry_point", e.MidnightEntryPoint))
+		entries = append(entries, labeled("midnight_leaf", e.MidnightLeaf))
+		entries = append(entries, labeled("midnight_block_time", fmt.Sprintf("%d", e.MidnightBlockTime)))
+	}
+
 	return entries
 }
 
