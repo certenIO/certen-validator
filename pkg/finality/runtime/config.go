@@ -91,7 +91,8 @@ var (
 	DefaultL1ProofURLs = []string{"https://0xrpc.io/sep", "https://api.zan.top/eth-sepolia", "https://1rpc.io/sepolia", "https://sepolia.gateway.tenderly.co"}
 	DefaultLCURLs      = []string{"https://lodestar-sepolia.chainsafe.io"}
 	DefaultBeaconURLs  = []string{"https://ethereum-sepolia-beacon-api.publicnode.com", "https://lodestar-sepolia.chainsafe.io"}
-	DefaultAdiriURLs   = []string{"https://rpc.telcoin.network"}
+	// Adiri's public endpoints since Telcoin retired rpc.telcoin.network (November 2026); both serve chain 2017 under its pinned genesis.
+	DefaultAdiriURLs = []string{"https://rpc.adiri.telcoin.network", "https://rpc.adiri.tel"}
 )
 
 // Limits and cadences.

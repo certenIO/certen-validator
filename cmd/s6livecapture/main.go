@@ -55,7 +55,7 @@ var chains = map[string]chainDef{
 	"arbitrum-sepolia": {Name: "arbitrum-sepolia", ChainID: 421614, Poll: 500 * time.Millisecond,
 		URLs: []string{"https://sepolia-rollup.arbitrum.io/rpc", "https://arbitrum-sepolia-rpc.publicnode.com"}},
 	"adiri": {Name: "adiri", ChainID: 2017, Poll: 500 * time.Millisecond,
-		URLs: []string{"https://rpc.telcoin.network", "https://node1.telcoin.network", "https://node2.telcoin.network"}},
+		URLs: []string{"https://rpc.adiri.telcoin.network", "https://rpc.adiri.tel", "https://adiri.rpc.telcoin.network"}},
 }
 
 func providersOf(c chainDef) []Provider {

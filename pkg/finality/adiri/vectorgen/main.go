@@ -35,7 +35,7 @@ import (
 
 func main() {
 	mode := flag.String("mode", "", "fetch | vectors | adiri5")
-	rpc := flag.String("rpc", "https://rpc.telcoin.network", "public Adiri endpoint")
+	rpc := flag.String("rpc", "https://rpc.adiri.telcoin.network", "public Adiri endpoint")
 	cache := flag.String("cache", "", "directory of fetched public data")
 	out := flag.String("out", "", "vector output directory")
 	keys := flag.String("keys", "pkg/finality/adiri/vectorgen/keys", "adiri5: the gitignored directory of the synthetic test-key seed")
