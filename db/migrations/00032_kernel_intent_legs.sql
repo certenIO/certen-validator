@@ -12,8 +12,8 @@
 --               executed_after_window, each read from the chain                                (terminal)
 --   refused     the transaction yields no leaf for this leg; reason kernel_rule:<D-n>: <why>  (terminal)
 --
--- A reverted attempt is not a leg state: kernel_leg_attempts records every send (sent, reverted, estimate_reverted,
--- mined) with the EVM transaction hash and the error, and the leg stays certifying/settling.
+-- A reverted attempt is not a leg state: kernel_leg_attempts records every attempt (sent, mined, attempt_reverted,
+-- estimate_reverted, send_failed) with the EVM transaction hash and the error, and the leg stays certifying/settling.
 --
 -- intent_lifecycle.status gains 'expired' and 'complete_partial'. It has no CHECK constraint on status (by design,
 -- see 00021); failure_class keeps its constraints (a kernel intent is failed/refused only when every leg is refused).
@@ -72,7 +72,7 @@ CREATE TABLE public.kernel_leg_attempts (
     chain_id       numeric(78,0) NOT NULL
         CONSTRAINT kernel_leg_attempts_chain_is_positive CHECK (chain_id > 0),
     outcome        character varying(24) NOT NULL
-        CONSTRAINT kernel_leg_attempts_outcome_known CHECK (outcome IN ('sent', 'mined', 'attempt_reverted', 'estimate_reverted')),
+        CONSTRAINT kernel_leg_attempts_outcome_known CHECK (outcome IN ('sent', 'mined', 'attempt_reverted', 'estimate_reverted', 'send_failed')),
     evm_tx_hash    bytea
         CONSTRAINT kernel_leg_attempts_evm_tx_is_32_bytes CHECK (evm_tx_hash IS NULL OR octet_length(evm_tx_hash) = 32),
     gas_limit      bigint,
@@ -83,10 +83,10 @@ CREATE TABLE public.kernel_leg_attempts (
     CONSTRAINT kernel_leg_attempts_leg_fkey FOREIGN KEY (tx_hash, leg_index)
         REFERENCES public.kernel_intent_legs (tx_hash, leg_index),
     CONSTRAINT kernel_leg_attempts_sent_has_tx CHECK (
-        outcome = 'estimate_reverted' OR evm_tx_hash IS NOT NULL
+        outcome IN ('estimate_reverted', 'send_failed') OR evm_tx_hash IS NOT NULL
     ),
     CONSTRAINT kernel_leg_attempts_revert_has_error CHECK (
-        outcome NOT IN ('attempt_reverted', 'estimate_reverted') OR error IS NOT NULL
+        outcome NOT IN ('attempt_reverted', 'estimate_reverted', 'send_failed') OR error IS NOT NULL
     )
 );
 
@@ -95,6 +95,6 @@ CREATE INDEX kernel_leg_attempts_leg ON public.kernel_leg_attempts USING btree (
 COMMENT ON TABLE public.kernel_intent_legs IS
   'Per-leg state of kernel intents (INTENT_WIRE section 4): certifying | settling | settled | expired | refused. Summary in intent_lifecycle (intent_id kernel:<txHash>).';
 COMMENT ON TABLE public.kernel_leg_attempts IS
-  'Every relay attempt of a kernel leg: sent | mined | attempt_reverted | estimate_reverted. A revert is provisional (REPLIES 2): the leg stays open until settled or expired.';
+  'Every relay attempt of a kernel leg: sent | mined | attempt_reverted | estimate_reverted | send_failed. A revert is provisional (REPLIES 2): the leg stays open until settled or expired.';
 
 COMMENT ON COLUMN public.intent_lifecycle.status IS 'submitted | pending_signatures | authorized | in_process | settling | refused_pending_attestation | executed_proof_pending | complete | executed_proof_unavailable | failed | expired | complete_partial. settling = consensus committed and the target-chain write is IN FLIGHT. refused_pending_attestation = refused by name before any chain transaction; its non-settlement attestation is pending. executed_proof_pending = every member resolved, at least one EXECUTED with its proof bundle not produced yet: NOT a failure, NOT terminal. executed_proof_unavailable = executed, its proof can never be produced (terminal; not a failure of the action). expired (kernel intents, 00032) = no leg open, at least one expired, none settled (terminal). complete_partial (kernel intents, 00032) = no leg open, some settled, some expired or refused (terminal). Deliberately no CHECK constraint.';

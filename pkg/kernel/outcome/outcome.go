@@ -38,6 +38,7 @@ const (
 	AttemptMined            = "mined"
 	AttemptReverted         = "attempt_reverted"
 	AttemptEstimateReverted = "estimate_reverted"
+	AttemptSendFailed       = "send_failed"
 )
 
 // IsOpen reports whether a state is not terminal.
