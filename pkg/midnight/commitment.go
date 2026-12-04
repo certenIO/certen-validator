@@ -18,6 +18,9 @@ const CommitmentDomain = "certen:mn:commit:v1"
 const (
 	TargetKindUser     = "user"
 	TargetKindContract = "contract"
+	// TargetKindShielded is a user's shielded address (Phase B): target is its coin key and targetEncryptionKey its
+	// encryption key, each 32 bytes of hex; the token is a shielded token type and is required.
+	TargetKindShielded = "shielded"
 )
 
 // NativeToken is NIGHT's unshielded token type: 32 zero bytes. A leg whose executionPayload.token is empty moves NIGHT.
@@ -52,6 +55,68 @@ func ExecutionCommitment(chainID uint64, to Recipient, token [32]byte, amount *b
 	var out [32]byte
 	copy(out[:], h.Sum(nil))
 	return out, nil
+}
+
+// ShieldedExecutionCommitment is the commitment of a shielded leg: the same layout and domain as ExecutionCommitment,
+// kind 0x03, the coin key as the recipient, then the encryption key appended. The kind byte fixes the length, so the
+// encoding stays unambiguous:
+//
+//	SHA-256( "certen:mn:commit:v1" ‖ chainId (8 BE) ‖ 0x03 ‖ coinKey (32) ‖ token (32) ‖ amount (16 BE) ‖ encryptionKey (32) )
+func ShieldedExecutionCommitment(chainID uint64, to ShieldedRecipient, token [32]byte, amount *big.Int) ([32]byte, error) {
+	if err := checkAmount(amount); err != nil {
+		return [32]byte{}, err
+	}
+	var zero [32]byte
+	if to.CoinKey == zero || to.EncryptionKey == zero {
+		return [32]byte{}, errShieldedRecipient
+	}
+	h := sha256.New()
+	h.Write([]byte(CommitmentDomain))
+	var u [8]byte
+	binary.BigEndian.PutUint64(u[:], chainID)
+	h.Write(u[:])
+	h.Write([]byte{3})
+	h.Write(to.CoinKey[:])
+	h.Write(token[:])
+	var a [16]byte
+	amount.FillBytes(a[:])
+	h.Write(a[:])
+	h.Write(to.EncryptionKey[:])
+	var out [32]byte
+	copy(out[:], h.Sum(nil))
+	return out, nil
+}
+
+// ParseShieldedRecipient reads a shielded leg's target (coin key) and targetEncryptionKey.
+func ParseShieldedRecipient(target, encryptionKey string) (ShieldedRecipient, error) {
+	var r ShieldedRecipient
+	var err error
+	if r.CoinKey, err = ParseHex32(target); err != nil {
+		return r, fmt.Errorf("target: %w", err)
+	}
+	if r.EncryptionKey, err = ParseHex32(encryptionKey); err != nil {
+		return r, fmt.Errorf("targetEncryptionKey: %w", err)
+	}
+	var zero [32]byte
+	if r.CoinKey == zero || r.EncryptionKey == zero {
+		return r, errShieldedRecipient
+	}
+	return r, nil
+}
+
+// ParseShieldedToken reads a shielded leg's token, which is required: there is no shielded NIGHT on ledger 9.
+func ParseShieldedToken(s string) ([32]byte, error) {
+	if strings.TrimSpace(s) == "" {
+		return [32]byte{}, fmt.Errorf("token: a shielded transfer names its shielded token type (there is no shielded NIGHT)")
+	}
+	t, err := ParseHex32(s)
+	if err != nil {
+		return t, fmt.Errorf("token: %w", err)
+	}
+	if t == NativeToken {
+		return t, fmt.Errorf("token: a shielded token type is never all zero")
+	}
+	return t, nil
 }
 
 func checkAmount(amount *big.Int) error {

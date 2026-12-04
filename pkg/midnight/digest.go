@@ -26,8 +26,9 @@ import (
 
 // Domain tags, each the first 32 bytes of the struct it opens (Compact pad(32, ...): the tag, then zeros).
 const (
-	TransferDomain = "certen:mn:transfer:v1"
-	RotationDomain = "certen:mn:rotate:v1"
+	TransferDomain         = "certen:mn:transfer:v1"
+	ShieldedTransferDomain = "certen:mn:shielded:v1"
+	RotationDomain         = "certen:mn:rotate:v1"
 )
 
 // Slots is the number of validator slots a CERTEN account holds.
@@ -82,6 +83,60 @@ func (t *Transfer) Leaf() ([32]byte, error) {
 		h.Write(zero[:])
 		h.Write(t.Recipient.Address[:])
 	}
+	h.Write(u64(t.NotBefore))
+	h.Write(u64(t.NotAfter))
+	var out [32]byte
+	copy(out[:], h.Sum(nil))
+	return out, nil
+}
+
+// ShieldedTransfer is one shielded transfer a version 2 account may execute (executeShielded): a shielded coin of Color
+// paid to a user's shielded address. Every field the shielded leaf binds.
+type ShieldedTransfer struct {
+	ChainID       uint64
+	Account       [32]byte
+	ADIHash       [32]byte
+	OperationID   [32]byte
+	AuthorityBook [32]byte
+	AuthorityPage uint64
+	Color         [32]byte // the shielded token type
+	Amount        *big.Int // Uint<128>
+	Recipient     ShieldedRecipient
+	NotBefore     uint64
+	NotAfter      uint64
+}
+
+// ShieldedRecipient is a user's shielded address: the coin public key that owns the coin, and the encryption public key
+// the payment is encrypted to so the user's wallet finds it.
+type ShieldedRecipient struct {
+	CoinKey       [32]byte
+	EncryptionKey [32]byte
+}
+
+var errShieldedRecipient = errors.New("midnight: a shielded recipient needs a coin key and an encryption key")
+
+// Leaf is the shielded transfer's leaf (shieldedTransferLeafOf): domain certen:mn:shielded:v1, then the fields in the
+// struct's order, the recipient as its coin key then its encryption key.
+func (t *ShieldedTransfer) Leaf() ([32]byte, error) {
+	if t.Amount == nil || t.Amount.Sign() <= 0 || t.Amount.BitLen() > 128 {
+		return [32]byte{}, errAmount
+	}
+	var zero [32]byte
+	if t.Recipient.CoinKey == zero || t.Recipient.EncryptionKey == zero {
+		return [32]byte{}, errShieldedRecipient
+	}
+	h := sha256.New()
+	h.Write(domain(ShieldedTransferDomain))
+	h.Write(u64(t.ChainID))
+	h.Write(t.Account[:])
+	h.Write(t.ADIHash[:])
+	h.Write(t.OperationID[:])
+	h.Write(t.AuthorityBook[:])
+	h.Write(u64(t.AuthorityPage))
+	h.Write(t.Color[:])
+	h.Write(u128(t.Amount))
+	h.Write(t.Recipient.CoinKey[:])
+	h.Write(t.Recipient.EncryptionKey[:])
 	h.Write(u64(t.NotBefore))
 	h.Write(u64(t.NotAfter))
 	var out [32]byte

@@ -109,3 +109,31 @@ func ParseUnshieldedAddress(s string) ([32]byte, string, error) {
 	copy(out[:], data)
 	return out, network, nil
 }
+
+// ParseShieldedAddress reads a Midnight shielded address (mn_shield-addr1… on mainnet, mn_shield-addr_<network>1…
+// elsewhere): 64 bytes, the coin public key then the encryption public key (wallet-sdk-address-format ShieldedAddress).
+func ParseShieldedAddress(s string) (ShieldedRecipient, string, error) {
+	var out ShieldedRecipient
+	hrp, data, err := decodeBech32m(s)
+	if err != nil {
+		return out, "", err
+	}
+	network := ""
+	switch {
+	case hrp == "mn_shield-addr":
+	case strings.HasPrefix(hrp, "mn_shield-addr_") && len(hrp) > len("mn_shield-addr_"):
+		network = hrp[len("mn_shield-addr_"):]
+	default:
+		return out, "", fmt.Errorf("not a shielded address: %q", hrp)
+	}
+	if len(data) != 64 {
+		return out, "", fmt.Errorf("shielded address payload is %d bytes, want 64", len(data))
+	}
+	copy(out.CoinKey[:], data[:32])
+	copy(out.EncryptionKey[:], data[32:])
+	var zero [32]byte
+	if out.CoinKey == zero || out.EncryptionKey == zero {
+		return out, "", errShieldedRecipient
+	}
+	return out, network, nil
+}
