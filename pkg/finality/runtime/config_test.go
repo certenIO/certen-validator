@@ -131,7 +131,7 @@ func TestRTConfigTheValidatorsProviderVariablesFeedTheChains(t *testing.T) {
 		t.Errorf("AdiriPF %v, want %v", c.AdiriPF, want)
 	}
 	// the public Adiri endpoint stays first, the own node follows (it is asked only for eth_getProof by the prover)
-	if want := []string{DefaultAdiriURLs[0], "https://adiri-own.example/k4"}; !reflect.DeepEqual(c.Adiri, want) {
+	if want := append(append([]string(nil), DefaultAdiriURLs...), "https://adiri-own.example/k4"); !reflect.DeepEqual(c.Adiri, want) {
 		t.Errorf("Adiri %v, want %v", c.Adiri, want)
 	}
 	// the validator's own Sepolia node comes before the public default
