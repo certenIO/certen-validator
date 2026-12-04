@@ -286,6 +286,7 @@ func (l *LiteClientAdapter) SearchCertenTransactions(ctx context.Context, blockH
 		}
 		block.Entries = append(block.Entries, entries...)
 	}
+	tapKernelEntries(block.Entries) // kernel intents (kernel_hooks.go); reads only, legacy filtering below unchanged
 	var txs []*CertenTransaction
 	for _, entry := range block.Entries {
 		if !l.isCertenTransaction(entry) {
