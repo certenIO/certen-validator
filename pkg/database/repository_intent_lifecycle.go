@@ -27,7 +27,8 @@ func NewIntentLifecycleRepository(client *Client) *IntentLifecycleRepository {
 // lifecycleSettledStatuses are the states a row has reached on its own and that no later writer may alter: the terminal
 // ones, and the ones only member outcomes derive (RB6). It is the set UpdateStatus guards, spelled once more here for the
 // discovery fill (RB8-G); it is a SQL list, so it is a constant.
-const lifecycleSettledStatuses = `('complete', 'failed', 'executed_proof_pending', 'executed_proof_unavailable', 'refused_pending_attestation')`
+// expired and complete_partial are kernel-intent terminal statuses (00032); listed so no legacy write reopens one.
+const lifecycleSettledStatuses = `('complete', 'failed', 'executed_proof_pending', 'executed_proof_unavailable', 'refused_pending_attestation', 'expired', 'complete_partial')`
 
 // UpdateOption is a functional option for UpdateStatus
 type UpdateOption func(*updateOptions)

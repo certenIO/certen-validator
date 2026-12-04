@@ -856,6 +856,11 @@ func main() {
 		_ = json.NewEncoder(w).Encode(resp)
 	})
 
+	// Kernel intents (kernel_wiring.go): off unless KERNEL_V1_SET_FILE is set; its own route and discovery tap only.
+	if _, kErr := startKernelIntents(context.Background(), cfg, accClient, dbClient, mux); kErr != nil {
+		log.Fatalf("[KERNEL] kernel intents are configured but cannot start: %v", kErr)
+	}
+
 	// Prometheus metrics.
 	//
 	// pkg/metrics has existed with ~20 instruments since the BFT resiliency work, but neither
