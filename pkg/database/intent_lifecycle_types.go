@@ -71,6 +71,14 @@ const (
 	// names why); the quorum attestation of its non-settlement is pending, after which the intent fails with
 	// failure_class refused (RB6-F10).
 	IntentLifecycleRefusedPendingAttestation IntentLifecycleStatus = "refused_pending_attestation"
+
+	// Kernel intents (INTENT_WIRE.md section 4; migration 00032). Written only for kernel intents (intent_id
+	// "kernel:<txHash>") by pkg/kernel/outcome; the legacy path never sets them.
+	// IntentLifecycleExpired - no leg open, at least one expired, none settled. Terminal; error_message lists
+	// "kernel_expired: <leg>=<reason>; ...".
+	IntentLifecycleExpired IntentLifecycleStatus = "expired"
+	// IntentLifecycleCompletePartial - no leg open, some settled and some expired or refused. Terminal.
+	IntentLifecycleCompletePartial IntentLifecycleStatus = "complete_partial"
 )
 
 // IntentFailureClass is why a failed intent failed, set from typed errors where the failure is recorded
@@ -99,7 +107,8 @@ const (
 // settling is deliberately NOT terminal: it is the one state whose whole purpose
 // is to say "the answer is not in yet".
 func (s IntentLifecycleStatus) IsTerminal() bool {
-	return s == IntentLifecycleComplete || s == IntentLifecycleFailed
+	return s == IntentLifecycleComplete || s == IntentLifecycleFailed ||
+		s == IntentLifecycleExpired || s == IntentLifecycleCompletePartial // kernel intents (00032)
 }
 
 // IntentLifecycleEnriched extends IntentLifecycle with transaction metadata from batch_transactions
