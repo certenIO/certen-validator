@@ -118,6 +118,10 @@ RUN CGO_ENABLED=0 GOOS=linux go build -a -installsuffix cgo -trimpath -buildvcs=
 # no encoder knows, after a chain upgrade) - before a settlement lands in such a block.
 RUN CGO_ENABLED=0 GOOS=linux go build -a -installsuffix cgo -trimpath -buildvcs=false -ldflags=-buildid= -o /build/blockproofcheck ./cmd/blockproofcheck
 
+# kernelkeygen (kernel intents, V1): makes a validator's kernel V1 BLS key inside its own container, written with mode
+# 0600 to a path under /app/data (the persisted volume); prints only the public key and proof of possession.
+RUN CGO_ENABLED=0 GOOS=linux go build -a -installsuffix cgo -trimpath -buildvcs=false -ldflags=-buildid= -o /build/kernelkeygen ./cmd/kernelkeygen
+
 # ═══════════════════════════════════════════════════════════════
 # Production Stage
 # ═══════════════════════════════════════════════════════════════
@@ -139,6 +143,7 @@ COPY --from=builder /build/txhash .
 COPY --from=builder /build/schemamigrate .
 COPY --from=builder /build/proofv2report .
 COPY --from=builder /build/blockproofcheck .
+COPY --from=builder /build/kernelkeygen .
 
 # Create directories for persistent storage
 RUN mkdir -p /app/bft-keys \
