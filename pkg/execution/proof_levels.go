@@ -6,6 +6,7 @@
 //	Level 1  the chained Accumulate proof (L1-L3)       hash: sha256 of the chained proof
 //	Level 2  governance                                  hash: the governance commitment
 //	Level 3  the anchor: where the root was published    hash: the anchored root
+//	         on Midnight, the member's leaf its account consumed (no anchor, no batch root: level3CommitsMidnightOperation)
 //	Level 4  the external execution result               hash: the observed result hash
 //
 // A level is recorded only when its evidence exists. A cycle is completed only when all four are, and
@@ -26,6 +27,7 @@ import (
 
 	"github.com/google/uuid"
 
+	chain "github.com/certen/independant-validator/pkg/chain/strategy"
 	"github.com/certen/independant-validator/pkg/database"
 )
 
@@ -79,13 +81,6 @@ func (o *UnifiedOrchestrator) recordProofLevels(ctx context.Context, cycle *acti
 	if len(in.GovCommitment) > 0 && !bytes.Equal(in.GovCommitment, make([]byte, len(in.GovCommitment))) {
 		logLevelError(proofID, 2, repo.UpdateProofCycleLevel2(ctx, completion.CompletionID, proofID, in.GovCommitment))
 	}
-	var anchoredRoot []byte
-	if anchor != nil {
-		if root, err := hex.DecodeString(anchor.BatchRoot); err == nil && len(root) == 32 {
-			anchoredRoot = root
-			logLevelError(proofID, 3, repo.UpdateProofCycleLevel3(ctx, completion.CompletionID, proofID, root))
-		}
-	}
 	result := cycle.Result
 	// Whether this record's level-3 root commits the operation the cycle's quorum signs; the cycle's completion reads
 	// it for bindings_valid (RB5-F18).
@@ -96,7 +91,24 @@ func (o *UnifiedOrchestrator) recordProofLevels(ctx context.Context, cycle *acti
 	if result.level3 == nil {
 		result.level3 = map[uuid.UUID]error{}
 	}
-	result.level3[completion.CompletionID] = level3CommitsOperation(anchor, operation)
+	var anchoredRoot []byte
+	if anchor == nil && cycle.MidnightSettlement != nil {
+		// A Midnight member settles by itself: no batch root is published, so level 3 is the member's leaf - the one the
+		// quorum signed and the account consumed - recorded only once it is proven to commit this operation.
+		leaf, err := level3CommitsMidnightOperation(cycle.MidnightSettlement, attestedSettlement(cycle, result), o.config.ValidatorID, operation)
+		result.level3[completion.CompletionID] = err
+		if err == nil {
+			logLevelError(proofID, 3, repo.UpdateProofCycleLevel3(ctx, completion.CompletionID, proofID, leaf[:]))
+		}
+	} else {
+		if anchor != nil {
+			if root, err := hex.DecodeString(anchor.BatchRoot); err == nil && len(root) == 32 {
+				anchoredRoot = root
+				logLevelError(proofID, 3, repo.UpdateProofCycleLevel3(ctx, completion.CompletionID, proofID, root))
+			}
+		}
+		result.level3[completion.CompletionID] = level3CommitsOperation(anchor, operation)
+	}
 	if len(result.ObservationResults) > 0 && len(result.ChainExecutionIDs) == len(result.ObservationResults) {
 		obs := result.ObservationResults[0]
 		if obs.IsFinalized {
@@ -104,6 +116,11 @@ func (o *UnifiedOrchestrator) recordProofLevels(ctx context.Context, cycle *acti
 		}
 	}
 
+	if cycle.MidnightSettlement != nil && anchor == nil {
+		logfPrintf("ℹ️ [CERTEN-PROOF] proof %s: a Midnight member has no anchor, so no four-component anchor proof; its component 5 "+
+			"(5_execution_proof_midnight) proves the settlement", proofID)
+		return
+	}
 	if anchor == nil || anchoredRoot == nil {
 		logfPrintf("ℹ️ [CERTEN-PROOF] proof %s: no anchor binding, so no four-component proof; level 3 stays open", proofID)
 		return
@@ -315,6 +332,31 @@ func level3CommitsOperation(l5 *Layer5, operation [32]byte) error {
 			l5.Governance.OperationID, short16(l5.BatchRoot), want)
 	}
 	return nil
+}
+
+// level3CommitsMidnightOperation is level3CommitsOperation for a Midnight member, which has no layer 5: the settlement
+// the gate proved, rebuilt as the bundle's component 5 from the attested observation and verified offline (the leaf
+// recomputes from the transfer, the account state is a genuine account with the leaf consumed, the outputs pay the
+// transfer, the result hash recomputes - proof.VerifyMidnightExecutionProof), and the transfer it proves is this
+// operation, observed with the result hash the quorum signed. It returns the leaf: level 3's hash.
+func level3CommitsMidnightOperation(ms *MidnightSettlement, settled *chain.ObservationResult, verifiedBy string, operation [32]byte) ([32]byte, error) {
+	switch {
+	case ms == nil:
+		return [32]byte{}, errors.New("no Midnight settlement was proven by the gate")
+	case settled == nil || settled.Midnight == nil:
+		return [32]byte{}, errors.New("the attested observation is not a Midnight observation, so the settlement is not the one the quorum signed")
+	}
+	p, err := midnightExecutionProof(ms, settled.Midnight, verifiedBy, settled.ObservedAt)
+	if err != nil {
+		return [32]byte{}, fmt.Errorf("the Midnight execution proof does not verify: %w", err)
+	}
+	if rh := settled.Midnight.ResultHash(); p.ResultHash != hex.EncodeToString(rh[:]) || rh != settled.ResultHash {
+		return [32]byte{}, fmt.Errorf("the Midnight execution proof states result %s; the quorum signed %x", p.ResultHash, settled.ResultHash)
+	}
+	if ms.Transfer.OperationID != operation {
+		return [32]byte{}, fmt.Errorf("the Midnight leaf %x commits operation %x; the quorum signed operation %x", ms.Leaf[:8], ms.Transfer.OperationID, operation)
+	}
+	return ms.Leaf, nil
 }
 
 // proofCycleHash binds the four level hashes and the write-back transaction.
