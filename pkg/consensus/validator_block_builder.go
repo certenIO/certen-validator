@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/certen/independant-validator/pkg/commitment"
+	"github.com/certen/independant-validator/pkg/midnight"
+	"github.com/certen/independant-validator/pkg/supportedchains"
 	"github.com/ethereum/go-ethereum/common"
 )
 
@@ -301,8 +303,12 @@ func (builder *ValidatorBlockBuilder) parseIntentBlobs(intent *CertenIntent) (*I
 
 // legChainTarget is the call a leg's chain will execute: the anchor the leg declares (an EVM address;
 // its type string was put here when it had none, "so invariant doesn't fail") with the selector of the
-// call it declares.
+// call it declares. A Midnight leg has no anchor and no selector: what executes it is the intent's CERTEN
+// account on that network, which the leg names as its source (midnightChainTarget).
 func legChainTarget(leg CCLeg) (ChainTarget, error) {
+	if supportedchains.IsMidnight(leg.ChainID) {
+		return midnightChainTarget(leg)
+	}
 	addr := strings.TrimSpace(leg.AnchorContract.Address)
 	if !common.IsHexAddress(addr) {
 		return ChainTarget{}, fmt.Errorf("chain %d: the leg declares no anchor address (%q)", leg.ChainID, addr)
@@ -317,6 +323,18 @@ func legChainTarget(leg CCLeg) (ChainTarget, error) {
 		ContractAddress:  common.HexToAddress(addr).Hex(),
 		FunctionSelector: "0x" + hex.EncodeToString(sel[:]),
 	}, nil
+}
+
+// midnightChainTarget is a Midnight leg's target: the CERTEN account that executes it (the leg's source, 32 bytes, as
+// lower-case hex without 0x - the reading MidnightMemberFor admits) with no function selector, since the account is
+// called through its execute circuit, not an EVM selector. Admission has already held the account to the intent's ADI
+// (MidnightMemberFor); the lane checks it is genuine before any validator signs for it.
+func midnightChainTarget(leg CCLeg) (ChainTarget, error) {
+	account, err := midnight.ParseHex32(leg.From)
+	if err != nil {
+		return ChainTarget{}, fmt.Errorf("chain %d: the Midnight leg names no CERTEN account as its source: %v", leg.ChainID, err)
+	}
+	return ChainTarget{Chain: leg.Chain, ChainID: leg.ChainID, ContractAddress: hex.EncodeToString(account[:])}, nil
 }
 
 // buildMerkleBranches constructs Merkle branches for authorization leaves

@@ -13,6 +13,7 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 
 	"github.com/certen/independant-validator/pkg/ledger"
+	"github.com/certen/independant-validator/pkg/midnight"
 	"github.com/certen/independant-validator/pkg/supportedchains"
 )
 
@@ -219,6 +220,17 @@ func CheckChainTargetAnchors(vb *ValidatorBlock, set *ledger.AnchorSetRecord) er
 		return fmt.Errorf("%w: no anchor set is in force", ErrAnchorNotCommitted)
 	}
 	for i, ct := range vb.CrossChainProof.ChainTargets {
+		if supportedchains.IsMidnight(ct.ChainID) {
+			// Outside the rule: Midnight has no CERTEN anchor. The target is the intent's own CERTEN account
+			// (midnightChainTarget), which must be 32 bytes as lower-case hex; the lane checks it genuine before anything is
+			// signed. No block before Midnight carried such a target, so no committed verdict reads differently.
+			a := ct.ContractAddress
+			if _, err := midnight.ParseHex32(a); err != nil || len(a) != 64 || strings.ToLower(a) != a {
+				return fmt.Errorf("%w: chain target %d (Midnight chain %d) names %q, which is not a CERTEN account (64 lower-case hex)",
+					ErrAnchorNotCommitted, i, ct.ChainID, ct.ContractAddress)
+			}
+			continue
+		}
 		want, ok := CommittedAnchorOf(set, ct.ChainID)
 		if !ok {
 			return fmt.Errorf("%w: chain target %d names chain %d, for which anchor set v%d commits no anchor",
