@@ -1,0 +1,1073 @@
+[
+ {
+  "type": "constructor",
+  "inputs": [
+   {
+    "name": "principalURL",
+    "type": "string",
+    "internalType": "string"
+   },
+   {
+    "name": "controlURL",
+    "type": "string",
+    "internalType": "string"
+   },
+   {
+    "name": "launchVerifiers",
+    "type": "address[]",
+    "internalType": "address[]"
+   },
+   {
+    "name": "launchCodeHashes",
+    "type": "bytes32[]",
+    "internalType": "bytes32[]"
+   }
+  ],
+  "stateMutability": "nonpayable"
+ },
+ {
+  "type": "fallback",
+  "stateMutability": "payable"
+ },
+ {
+  "type": "receive",
+  "stateMutability": "payable"
+ },
+ {
+  "type": "function",
+  "name": "CALL_OVERHEAD",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "KIND_CONTROL",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint8",
+    "internalType": "uint8"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "KIND_EXECUTE",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint8",
+    "internalType": "uint8"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "LEAF_TAG",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "bytes32",
+    "internalType": "bytes32"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "MAX_COPY",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "MAX_OPS",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "MAX_URL",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "MAX_VERIFIERS",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "MAX_WINDOW",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "OP_ADD",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint8",
+    "internalType": "uint8"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "OP_REMOVE",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint8",
+    "internalType": "uint8"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "OP_SET_HELPER",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint8",
+    "internalType": "uint8"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "approvalExpiry",
+  "inputs": [
+   {
+    "name": "digest",
+    "type": "bytes32",
+    "internalType": "bytes32"
+   },
+   {
+    "name": "asker",
+    "type": "address",
+    "internalType": "address"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "",
+    "type": "uint64",
+    "internalType": "uint64"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "approveHash",
+  "inputs": [
+   {
+    "name": "",
+    "type": "bytes32",
+    "internalType": "bytes32"
+   },
+   {
+    "name": "",
+    "type": "address",
+    "internalType": "address"
+   },
+   {
+    "name": "",
+    "type": "uint64",
+    "internalType": "uint64"
+   }
+  ],
+  "outputs": [],
+  "stateMutability": "pure"
+ },
+ {
+  "type": "function",
+  "name": "control",
+  "inputs": [
+   {
+    "name": "f",
+    "type": "tuple",
+    "internalType": "struct CertenKernel.Fields",
+    "components": [
+     {
+      "name": "derivationVersion",
+      "type": "uint32",
+      "internalType": "uint32"
+     },
+     {
+      "name": "txHash",
+      "type": "bytes32",
+      "internalType": "bytes32"
+     },
+     {
+      "name": "epoch",
+      "type": "bytes32",
+      "internalType": "bytes32"
+     },
+     {
+      "name": "notBefore",
+      "type": "uint64",
+      "internalType": "uint64"
+     },
+     {
+      "name": "notAfter",
+      "type": "uint64",
+      "internalType": "uint64"
+     },
+     {
+      "name": "afterTx",
+      "type": "bytes32",
+      "internalType": "bytes32"
+     }
+    ]
+   },
+   {
+    "name": "ops",
+    "type": "tuple[]",
+    "internalType": "struct CertenKernel.Op[]",
+    "components": [
+     {
+      "name": "kind",
+      "type": "uint8",
+      "internalType": "uint8"
+     },
+     {
+      "name": "addr",
+      "type": "address",
+      "internalType": "address"
+     },
+     {
+      "name": "codeHash",
+      "type": "bytes32",
+      "internalType": "bytes32"
+     }
+    ]
+   },
+   {
+    "name": "salt",
+    "type": "bytes32",
+    "internalType": "bytes32"
+   },
+   {
+    "name": "verifier",
+    "type": "address",
+    "internalType": "address"
+   },
+   {
+    "name": "evidence",
+    "type": "bytes",
+    "internalType": "bytes"
+   }
+  ],
+  "outputs": [],
+  "stateMutability": "nonpayable"
+ },
+ {
+  "type": "function",
+  "name": "controlHash",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "bytes32",
+    "internalType": "bytes32"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "epoch",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "bytes32",
+    "internalType": "bytes32"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "execute",
+  "inputs": [
+   {
+    "name": "f",
+    "type": "tuple",
+    "internalType": "struct CertenKernel.Fields",
+    "components": [
+     {
+      "name": "derivationVersion",
+      "type": "uint32",
+      "internalType": "uint32"
+     },
+     {
+      "name": "txHash",
+      "type": "bytes32",
+      "internalType": "bytes32"
+     },
+     {
+      "name": "epoch",
+      "type": "bytes32",
+      "internalType": "bytes32"
+     },
+     {
+      "name": "notBefore",
+      "type": "uint64",
+      "internalType": "uint64"
+     },
+     {
+      "name": "notAfter",
+      "type": "uint64",
+      "internalType": "uint64"
+     },
+     {
+      "name": "afterTx",
+      "type": "bytes32",
+      "internalType": "bytes32"
+     }
+    ]
+   },
+   {
+    "name": "calls",
+    "type": "tuple[]",
+    "internalType": "struct CertenKernel.Call[]",
+    "components": [
+     {
+      "name": "target",
+      "type": "address",
+      "internalType": "address"
+     },
+     {
+      "name": "value",
+      "type": "uint256",
+      "internalType": "uint256"
+     },
+     {
+      "name": "data",
+      "type": "bytes",
+      "internalType": "bytes"
+     },
+     {
+      "name": "minGas",
+      "type": "uint256",
+      "internalType": "uint256"
+     },
+     {
+      "name": "checkReturn",
+      "type": "bool",
+      "internalType": "bool"
+     }
+    ]
+   },
+   {
+    "name": "verifier",
+    "type": "address",
+    "internalType": "address"
+   },
+   {
+    "name": "evidence",
+    "type": "bytes",
+    "internalType": "bytes"
+   }
+  ],
+  "outputs": [],
+  "stateMutability": "nonpayable"
+ },
+ {
+  "type": "function",
+  "name": "helper",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "address",
+    "internalType": "address"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "helperCodeHash",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "bytes32",
+    "internalType": "bytes32"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "isUsed",
+  "inputs": [
+   {
+    "name": "kind",
+    "type": "uint8",
+    "internalType": "uint8"
+   },
+   {
+    "name": "txHash",
+    "type": "bytes32",
+    "internalType": "bytes32"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "",
+    "type": "bool",
+    "internalType": "bool"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "isValidSignature",
+  "inputs": [
+   {
+    "name": "digest",
+    "type": "bytes32",
+    "internalType": "bytes32"
+   },
+   {
+    "name": "",
+    "type": "bytes",
+    "internalType": "bytes"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "",
+    "type": "bytes4",
+    "internalType": "bytes4"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "leafOf",
+  "inputs": [
+   {
+    "name": "kind",
+    "type": "uint8",
+    "internalType": "uint8"
+   },
+   {
+    "name": "f",
+    "type": "tuple",
+    "internalType": "struct CertenKernel.Fields",
+    "components": [
+     {
+      "name": "derivationVersion",
+      "type": "uint32",
+      "internalType": "uint32"
+     },
+     {
+      "name": "txHash",
+      "type": "bytes32",
+      "internalType": "bytes32"
+     },
+     {
+      "name": "epoch",
+      "type": "bytes32",
+      "internalType": "bytes32"
+     },
+     {
+      "name": "notBefore",
+      "type": "uint64",
+      "internalType": "uint64"
+     },
+     {
+      "name": "notAfter",
+      "type": "uint64",
+      "internalType": "uint64"
+     },
+     {
+      "name": "afterTx",
+      "type": "bytes32",
+      "internalType": "bytes32"
+     }
+    ]
+   },
+   {
+    "name": "payloadHash",
+    "type": "bytes32",
+    "internalType": "bytes32"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "",
+    "type": "bytes32",
+    "internalType": "bytes32"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "onERC1155BatchReceived",
+  "inputs": [
+   {
+    "name": "",
+    "type": "address",
+    "internalType": "address"
+   },
+   {
+    "name": "",
+    "type": "address",
+    "internalType": "address"
+   },
+   {
+    "name": "",
+    "type": "uint256[]",
+    "internalType": "uint256[]"
+   },
+   {
+    "name": "",
+    "type": "uint256[]",
+    "internalType": "uint256[]"
+   },
+   {
+    "name": "",
+    "type": "bytes",
+    "internalType": "bytes"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "",
+    "type": "bytes4",
+    "internalType": "bytes4"
+   }
+  ],
+  "stateMutability": "pure"
+ },
+ {
+  "type": "function",
+  "name": "onERC1155Received",
+  "inputs": [
+   {
+    "name": "",
+    "type": "address",
+    "internalType": "address"
+   },
+   {
+    "name": "",
+    "type": "address",
+    "internalType": "address"
+   },
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
+   },
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
+   },
+   {
+    "name": "",
+    "type": "bytes",
+    "internalType": "bytes"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "",
+    "type": "bytes4",
+    "internalType": "bytes4"
+   }
+  ],
+  "stateMutability": "pure"
+ },
+ {
+  "type": "function",
+  "name": "onERC721Received",
+  "inputs": [
+   {
+    "name": "",
+    "type": "address",
+    "internalType": "address"
+   },
+   {
+    "name": "",
+    "type": "address",
+    "internalType": "address"
+   },
+   {
+    "name": "",
+    "type": "uint256",
+    "internalType": "uint256"
+   },
+   {
+    "name": "",
+    "type": "bytes",
+    "internalType": "bytes"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "",
+    "type": "bytes4",
+    "internalType": "bytes4"
+   }
+  ],
+  "stateMutability": "pure"
+ },
+ {
+  "type": "function",
+  "name": "principalHash",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "",
+    "type": "bytes32",
+    "internalType": "bytes32"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "revokeHash",
+  "inputs": [
+   {
+    "name": "",
+    "type": "bytes32",
+    "internalType": "bytes32"
+   },
+   {
+    "name": "",
+    "type": "address",
+    "internalType": "address"
+   }
+  ],
+  "outputs": [],
+  "stateMutability": "pure"
+ },
+ {
+  "type": "function",
+  "name": "supportsInterface",
+  "inputs": [
+   {
+    "name": "id",
+    "type": "bytes4",
+    "internalType": "bytes4"
+   }
+  ],
+  "outputs": [
+   {
+    "name": "",
+    "type": "bool",
+    "internalType": "bool"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "function",
+  "name": "verifiers",
+  "inputs": [],
+  "outputs": [
+   {
+    "name": "addrs",
+    "type": "address[4]",
+    "internalType": "address[4]"
+   },
+   {
+    "name": "codeHashes",
+    "type": "bytes32[4]",
+    "internalType": "bytes32[4]"
+   }
+  ],
+  "stateMutability": "view"
+ },
+ {
+  "type": "event",
+  "name": "ControlApplied",
+  "inputs": [
+   {
+    "name": "txHash",
+    "type": "bytes32",
+    "indexed": true,
+    "internalType": "bytes32"
+   },
+   {
+    "name": "leaf",
+    "type": "bytes32",
+    "indexed": false,
+    "internalType": "bytes32"
+   },
+   {
+    "name": "verifier",
+    "type": "address",
+    "indexed": true,
+    "internalType": "address"
+   },
+   {
+    "name": "newEpoch",
+    "type": "bytes32",
+    "indexed": false,
+    "internalType": "bytes32"
+   }
+  ],
+  "anonymous": false
+ },
+ {
+  "type": "event",
+  "name": "Executed",
+  "inputs": [
+   {
+    "name": "txHash",
+    "type": "bytes32",
+    "indexed": true,
+    "internalType": "bytes32"
+   },
+   {
+    "name": "leaf",
+    "type": "bytes32",
+    "indexed": false,
+    "internalType": "bytes32"
+   },
+   {
+    "name": "verifier",
+    "type": "address",
+    "indexed": true,
+    "internalType": "address"
+   }
+  ],
+  "anonymous": false
+ },
+ {
+  "type": "event",
+  "name": "HashApproved",
+  "inputs": [
+   {
+    "name": "digest",
+    "type": "bytes32",
+    "indexed": true,
+    "internalType": "bytes32"
+   },
+   {
+    "name": "asker",
+    "type": "address",
+    "indexed": true,
+    "internalType": "address"
+   },
+   {
+    "name": "expiry",
+    "type": "uint64",
+    "indexed": false,
+    "internalType": "uint64"
+   },
+   {
+    "name": "epoch",
+    "type": "bytes32",
+    "indexed": false,
+    "internalType": "bytes32"
+   }
+  ],
+  "anonymous": false
+ },
+ {
+  "type": "event",
+  "name": "HashRevoked",
+  "inputs": [
+   {
+    "name": "digest",
+    "type": "bytes32",
+    "indexed": true,
+    "internalType": "bytes32"
+   },
+   {
+    "name": "asker",
+    "type": "address",
+    "indexed": true,
+    "internalType": "address"
+   },
+   {
+    "name": "epoch",
+    "type": "bytes32",
+    "indexed": false,
+    "internalType": "bytes32"
+   }
+  ],
+  "anonymous": false
+ },
+ {
+  "type": "event",
+  "name": "HelperSet",
+  "inputs": [
+   {
+    "name": "helper",
+    "type": "address",
+    "indexed": true,
+    "internalType": "address"
+   },
+   {
+    "name": "codeHash",
+    "type": "bytes32",
+    "indexed": false,
+    "internalType": "bytes32"
+   }
+  ],
+  "anonymous": false
+ },
+ {
+  "type": "event",
+  "name": "KernelCreated",
+  "inputs": [
+   {
+    "name": "principalURL",
+    "type": "string",
+    "indexed": false,
+    "internalType": "string"
+   },
+   {
+    "name": "controlURL",
+    "type": "string",
+    "indexed": false,
+    "internalType": "string"
+   },
+   {
+    "name": "principalHash",
+    "type": "bytes32",
+    "indexed": false,
+    "internalType": "bytes32"
+   },
+   {
+    "name": "controlHash",
+    "type": "bytes32",
+    "indexed": false,
+    "internalType": "bytes32"
+   }
+  ],
+  "anonymous": false
+ },
+ {
+  "type": "event",
+  "name": "VerifierAdded",
+  "inputs": [
+   {
+    "name": "verifier",
+    "type": "address",
+    "indexed": true,
+    "internalType": "address"
+   },
+   {
+    "name": "codeHash",
+    "type": "bytes32",
+    "indexed": false,
+    "internalType": "bytes32"
+   }
+  ],
+  "anonymous": false
+ },
+ {
+  "type": "event",
+  "name": "VerifierRemoved",
+  "inputs": [
+   {
+    "name": "verifier",
+    "type": "address",
+    "indexed": true,
+    "internalType": "address"
+   }
+  ],
+  "anonymous": false
+ },
+ {
+  "type": "error",
+  "name": "AfterNotRun",
+  "inputs": []
+ },
+ {
+  "type": "error",
+  "name": "AlreadyUsed",
+  "inputs": []
+ },
+ {
+  "type": "error",
+  "name": "AlreadyVerifier",
+  "inputs": []
+ },
+ {
+  "type": "error",
+  "name": "BadCode",
+  "inputs": []
+ },
+ {
+  "type": "error",
+  "name": "BadLaunchSet",
+  "inputs": []
+ },
+ {
+  "type": "error",
+  "name": "BadOp",
+  "inputs": []
+ },
+ {
+  "type": "error",
+  "name": "BadUrl",
+  "inputs": []
+ },
+ {
+  "type": "error",
+  "name": "CertifierRemoved",
+  "inputs": []
+ },
+ {
+  "type": "error",
+  "name": "EmptyBatch",
+  "inputs": []
+ },
+ {
+  "type": "error",
+  "name": "GasFloor",
+  "inputs": []
+ },
+ {
+  "type": "error",
+  "name": "HelperAnswerTooLong",
+  "inputs": []
+ },
+ {
+  "type": "error",
+  "name": "HelperCodeChanged",
+  "inputs": []
+ },
+ {
+  "type": "error",
+  "name": "NoCode",
+  "inputs": []
+ },
+ {
+  "type": "error",
+  "name": "NoHelper",
+  "inputs": []
+ },
+ {
+  "type": "error",
+  "name": "NotVerifier",
+  "inputs": []
+ },
+ {
+  "type": "error",
+  "name": "OutsideWindow",
+  "inputs": []
+ },
+ {
+  "type": "error",
+  "name": "Reentered",
+  "inputs": []
+ },
+ {
+  "type": "error",
+  "name": "ReturnCheckFailed",
+  "inputs": []
+ },
+ {
+  "type": "error",
+  "name": "SelfCallNotAllowed",
+  "inputs": []
+ },
+ {
+  "type": "error",
+  "name": "SetFull",
+  "inputs": []
+ },
+ {
+  "type": "error",
+  "name": "TooManyOps",
+  "inputs": []
+ },
+ {
+  "type": "error",
+  "name": "ValueToFallback",
+  "inputs": []
+ },
+ {
+  "type": "error",
+  "name": "VerifierCodeChanged",
+  "inputs": []
+ },
+ {
+  "type": "error",
+  "name": "VerifierRefused",
+  "inputs": []
+ },
+ {
+  "type": "error",
+  "name": "WindowTooLong",
+  "inputs": []
+ },
+ {
+  "type": "error",
+  "name": "WrongEpoch",
+  "inputs": []
+ }
+]
