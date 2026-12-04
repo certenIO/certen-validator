@@ -30,10 +30,28 @@ type Candidate struct {
 	PartitionBlock  int64
 	ViaMemo         bool
 	ViaKnownAccount bool
+	ViaIndex        bool // the entry's first item begins with the index magic (DERIVATION_V1 section 4)
+}
+
+// indexMagicHex is word 0 of a kernel index: "CERTEN-KERNEL-INDEX" then 13 zero bytes, as lower-case hex. A write sent
+// through a path that sets no memo (the gateway's governance write_data) is still found by its own first item.
+var indexMagicHex = hex.EncodeToString(append([]byte("CERTEN-KERNEL-INDEX"), make([]byte, 13)...))
+
+// startsWithIndexMagic reports whether the WriteData body's first entry item, as the v3 API renders it (hex), begins
+// with the index magic. A hint like the memo: the observer re-reads and checks everything.
+func startsWithIndexMagic(body map[string]interface{}) bool {
+	entry, _ := body["entry"].(map[string]interface{})
+	items, _ := entry["data"].([]interface{})
+	if len(items) == 0 {
+		return false
+	}
+	first, _ := items[0].(string)
+	return len(first) >= len(indexMagicHex) && strings.EqualFold(first[:len(indexMagicHex)], indexMagicHex)
 }
 
 // Recognizer picks kernel intent candidates out of block entries: a main-chain transaction entry whose body is a
-// WriteData and whose principal is a known kernel data account, or whose header memo is CERTEN_KERNEL_V1.
+// WriteData and whose principal is a known kernel data account, whose header memo is CERTEN_KERNEL_V1, or whose first
+// entry item begins with the index magic.
 type Recognizer struct {
 	mu       sync.RWMutex
 	accounts map[string]bool
@@ -91,6 +109,7 @@ func (r *Recognizer) Recognize(e Entry) (*Candidate, bool) {
 		PartitionBlock: e.PartitionBlock,
 		Partition:      bvnName(e.Partition),
 		ViaMemo:        memo == Memo,
+		ViaIndex:       startsWithIndexMagic(body),
 	}
 	r.mu.RLock()
 	c.ViaKnownAccount = r.accounts[normAccount(principal)]
@@ -98,7 +117,7 @@ func (r *Recognizer) Recognize(e Entry) (*Candidate, bool) {
 		c.ViaKnownAccount = true
 	}
 	r.mu.RUnlock()
-	if !c.ViaMemo && !c.ViaKnownAccount {
+	if !c.ViaMemo && !c.ViaKnownAccount && !c.ViaIndex {
 		return nil, false
 	}
 	h, ok := entryHash(d, value)

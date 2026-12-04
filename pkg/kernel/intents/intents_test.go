@@ -87,6 +87,42 @@ func TestDiscoveryPicksMemoAndKnownAccountWritesAndIgnoresOthers(t *testing.T) {
 	}
 }
 
+// A write sent with no memo to an account the validator does not know (the gateway's governance write_data sets no
+// memo) is found by its first entry item, the index magic; an item that only resembles it is not.
+func TestDiscoveryPicksAnUnmemodWriteByItsIndexMagic(t *testing.T) {
+	r := NewRecognizer(nil)
+	h := [32]byte{2}
+	withItems := func(items ...interface{}) Entry {
+		e := entry("acc://someone.acme/data", "", "writeData", "main", h)
+		tx := e.Data["value"].(map[string]interface{})["message"].(map[string]interface{})["transaction"].(map[string]interface{})
+		tx["body"].(map[string]interface{})["entry"] = map[string]interface{}{"type": "doubleHash", "data": items}
+		return e
+	}
+	index := derivation.EncodeIndex([]derivation.Leg{{ChainID: big.NewInt(11155111), Kernel: [20]byte{0xaa}, Kind: 1,
+		Epoch: [32]byte{}, NotBefore: 1, NotAfter: 2}})
+	c, ok := r.Recognize(withItems(hex.EncodeToString(index), "00"))
+	if !ok || !c.ViaIndex || c.ViaMemo || c.ViaKnownAccount {
+		t.Fatalf("index-magic write: %+v %v", c, ok)
+	}
+	c, ok = r.Recognize(withItems(strings.ToUpper(hex.EncodeToString(index))))
+	if !ok || !c.ViaIndex {
+		t.Fatalf("upper-case hex: %+v %v", c, ok)
+	}
+	almost := append([]byte("CERTEN-KERNEL-INDEX"), 1)
+	for name, e := range map[string]Entry{
+		"no entry":           entry("acc://someone.acme/data", "", "writeData", "main", h),
+		"empty items":        withItems(),
+		"magic in item 1":    withItems("00", hex.EncodeToString(index)),
+		"magic, no zero pad": withItems(hex.EncodeToString(almost)),
+		"too short":          withItems(hex.EncodeToString([]byte("CERTEN-KERNEL-INDEX"))),
+		"not a string":       withItems(42),
+	} {
+		if c, ok := r.Recognize(e); ok {
+			t.Errorf("%s: picked %+v", name, c)
+		}
+	}
+}
+
 func TestDedup(t *testing.T) {
 	d := NewDedup()
 	if !d.First([32]byte{1}) || d.First([32]byte{1}) {
