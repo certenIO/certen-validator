@@ -432,3 +432,53 @@ func TestV3NodeIndexEntryParsesBlockTime(t *testing.T) {
 		t.Fatalf("%+v %v", e, err)
 	}
 }
+
+// kermitLikeNode answers as Kermit does: the account's main-index entries state source, anchor and blockIndex but no
+// blockTime; the partition ledger's root-index entries state blockTime.
+func kermitLikeNode(t *testing.T, rootBlock int64) *V3Node {
+	ts := time.Unix(blockTime, 0).UTC().Format(time.RFC3339)
+	root := []map[string]interface{}{
+		{"blockIndex": float64(50), "blockTime": "2026-01-01T00:00:00Z"},
+		{"source": float64(10), "blockIndex": float64(54), "blockTime": "2026-01-01T00:01:00Z"},
+		{"source": float64(20), "blockIndex": float64(rootBlock), "blockTime": ts},
+		{"source": float64(30), "blockIndex": float64(56), "blockTime": "2026-01-01T00:03:00Z"},
+	}
+	n := NewV3Node(func(_ context.Context, _ string, params interface{}) (map[string]interface{}, error) {
+		p := params.(map[string]interface{})
+		q := p["query"].(map[string]interface{})
+		scope := p["scope"].(string)
+		switch {
+		case scope == v1settest.Principal && q["name"] == "main-index":
+			return map[string]interface{}{"records": []interface{}{map[string]interface{}{
+				"index": float64(2),
+				"value": map[string]interface{}{"value": map[string]interface{}{"source": float64(7), "anchor": float64(17), "blockIndex": float64(55)}},
+			}}}, nil
+		case strings.EqualFold(scope, "acc://bvn-BVN1.acme/ledger") && q["name"] == "root-index":
+			r, ok := q["range"].(map[string]interface{})
+			if !ok {
+				return map[string]interface{}{"recordType": "chain", "count": float64(len(root))}, nil
+			}
+			i := r["start"].(int64)
+			return map[string]interface{}{"records": []interface{}{map[string]interface{}{
+				"index": float64(i), "value": map[string]interface{}{"value": root[i]},
+			}}}, nil
+		}
+		t.Fatalf("unexpected query %s %v", scope, q)
+		return nil, nil
+	})
+	n.partitionOf = func(context.Context, string) (string, error) { return "bvn1", nil }
+	return n
+}
+
+func TestV3NodeIndexEntryTakesBlockTimeFromTheLedgerRootIndex(t *testing.T) {
+	e, err := kermitLikeNode(t, 55).MainIndexEntry(context.Background(), v1settest.Principal, 2)
+	if err != nil || e.Source != 7 || e.BlockIndex != 55 || e.BlockTime != blockTime {
+		t.Fatalf("%+v %v", e, err)
+	}
+}
+
+func TestV3NodeIndexEntryRefusesARootIndexEntryOfAnotherBlock(t *testing.T) {
+	if e, err := kermitLikeNode(t, 54).MainIndexEntry(context.Background(), v1settest.Principal, 2); err == nil {
+		t.Fatalf("mismatched block accepted: %+v", e)
+	}
+}

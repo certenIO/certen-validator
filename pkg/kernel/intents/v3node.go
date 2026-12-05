@@ -27,6 +27,8 @@ type V3Node struct {
 	netName   string
 	readAt    time.Time
 	statusTTL time.Duration
+
+	partitionOf func(ctx context.Context, account string) (string, error) // RoutePartition unless a test sets it
 }
 
 // NewV3Node wraps a query function.
@@ -171,13 +173,89 @@ func (v *V3Node) MainIndexEntry(ctx context.Context, account string, i int64) (I
 	if !ok1 {
 		src = 0 // omitempty: source 0 is the first entry
 	}
-	e := IndexEntry{Source: int64(src), BlockIndex: int64(blk)}
+	e := IndexEntry{Source: int64(src), BlockIndex: int64(blk), BlockTime: blockTimeOf(inner)}
+	if e.BlockTime > 0 {
+		return e, nil
+	}
+	// An account's index entries do not state the block's time (Accumulate sets BlockTime only on the partition
+	// ledger's own index chains). The entry's anchor is the root-chain position the account's anchor was added at,
+	// in this same block; the partition ledger's root-index entry for that block states its time.
+	anchor, ok := inner["anchor"].(float64)
+	if !ok {
+		return e, nil // no time and no way to find one: the observer refuses under D-8
+	}
+	t, err := v.rootBlockTime(ctx, account, int64(anchor), e.BlockIndex)
+	if err != nil {
+		return IndexEntry{}, fmt.Errorf("main-index entry %d: block time: %w", i, err)
+	}
+	e.BlockTime = t
+	return e, nil
+}
+
+func blockTimeOf(inner map[string]interface{}) int64 {
 	if s, ok := inner["blockTime"].(string); ok {
 		if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
-			e.BlockTime = t.Unix()
+			return t.Unix()
 		}
 	}
-	return e, nil
+	return 0
+}
+
+// ledgerURL is the system ledger of the partition the account routes to.
+func (v *V3Node) ledgerURL(ctx context.Context, account string) (string, error) {
+	route := v.partitionOf
+	if route == nil {
+		route = v.RoutePartition
+	}
+	p, err := route(ctx, account)
+	if err != nil {
+		return "", err
+	}
+	if strings.EqualFold(p, protocol.Directory) {
+		return protocol.DnUrl().JoinPath(protocol.Ledger).String(), nil
+	}
+	return protocol.PartitionUrl(p).JoinPath(protocol.Ledger).String(), nil
+}
+
+// rootBlockTime finds the first root-index entry of the account's partition ledger whose source is at or after
+// anchor (the block that added that root-chain position), checks that it is the same block, and returns its time.
+func (v *V3Node) rootBlockTime(ctx context.Context, account string, anchor, block int64) (int64, error) {
+	ledger, err := v.ledgerURL(ctx, account)
+	if err != nil {
+		return 0, fmt.Errorf("route %s: %w", account, err)
+	}
+	count, err := v.chainCount(ctx, ledger, "root-index")
+	if err != nil {
+		return 0, err
+	}
+	lo, hi, found := int64(0), count-1, int64(-1)
+	var hit map[string]interface{}
+	for lo <= hi {
+		mid := lo + (hi-lo)/2
+		m, err := v.chainEntry(ctx, ledger, "root-index", mid)
+		if err != nil {
+			return 0, err
+		}
+		val, _ := m["value"].(map[string]interface{})
+		inner, _ := val["value"].(map[string]interface{})
+		src, _ := inner["source"].(float64) // omitempty: 0 for the first entry
+		if int64(src) >= anchor {
+			found, hit, hi = mid, inner, mid-1
+		} else {
+			lo = mid + 1
+		}
+	}
+	if found < 0 {
+		return 0, fmt.Errorf("%s root-index does not reach root position %d yet", ledger, anchor)
+	}
+	if b, _ := hit["blockIndex"].(float64); int64(b) != block {
+		return 0, fmt.Errorf("%s root-index entry %d is block %v, the account's entry says block %d", ledger, found, hit["blockIndex"], block)
+	}
+	t := blockTimeOf(hit)
+	if t <= 0 {
+		return 0, fmt.Errorf("%s root-index entry %d states no time", ledger, found)
+	}
+	return t, nil
 }
 
 func (v *V3Node) MainEntryBodyType(ctx context.Context, account string, i int64) (string, error) {
