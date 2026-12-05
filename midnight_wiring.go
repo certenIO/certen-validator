@@ -13,7 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
-	"time"
 
 	"github.com/certen/independant-validator/pkg/config"
 	"github.com/certen/independant-validator/pkg/consensus"
@@ -140,41 +139,17 @@ func wireMidnight(ctx context.Context, cfg *config.Config, validator *consensus.
 		if err != nil {
 			return nil, fmt.Errorf("Midnight %d: %w", id, err)
 		}
-		bctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		if want, pinned, perr := c.PinnedGenesis(); perr != nil {
-			cancel()
-			return nil, perr
-		} else if pinned {
-			got, gerr := obs.Genesis(bctx)
-			if gerr != nil {
-				cancel()
-				return nil, fmt.Errorf("Midnight %d: reading its genesis: %w", id, gerr)
-			}
-			if "0x"+got != want {
-				cancel()
-				return nil, fmt.Errorf("Midnight %d: the node serves genesis 0x%s, this build settles on %s", id, got, want)
-			}
-		}
-		if _, herr := obs.FinalizedHead(bctx); herr != nil {
-			cancel()
-			return nil, fmt.Errorf("Midnight %d: its indexer and node cannot be read together: %w", id, herr)
-		}
 		sub, err := midnight.NewSubmitter(subURL, []byte(secret))
 		if err != nil {
-			cancel()
 			return nil, fmt.Errorf("Midnight %d: %w", id, err)
 		}
-		h, herr := sub.Health(bctx)
-		cancel()
-		if herr != nil {
-			return nil, fmt.Errorf("Midnight %d: submitter %s: %w", id, subURL, herr)
+		want, pinned, perr := c.PinnedGenesis()
+		if perr != nil {
+			return nil, perr
 		}
-		if h.ChainID != strconv.FormatInt(id, 10) {
-			return nil, fmt.Errorf("Midnight %d: submitter %s serves chain %s", id, subURL, h.ChainID)
-		}
-		networks[id] = &midnightlane.Network{ChainID: id, Observer: obs, Submitter: sub}
+		networks[id] = &midnightlane.Network{ChainID: id, Observer: obs, Submitter: sub,
+			Check: midnightNetworkCheck(id, c.Name, obs, sub, subURL, want, pinned)}
 		w.endpoints = append(w.endpoints, strategy.MidnightEndpoint{ChainID: id, Endpoints: ep})
-		log.Printf("🌘 [MIDNIGHT] %s (%d): indexer and node agree, submitter %s on network %s", c.Name, id, subURL, h.Network)
 	}
 	store := os.Getenv("MIDNIGHT_LANE_STORE")
 	if store == "" {
@@ -195,9 +170,40 @@ func wireMidnight(ctx context.Context, cfg *config.Config, validator *consensus.
 	w.lane = lane
 	validator.SetMidnightLane(lane)
 	pk := key.PublicKey()
-	log.Printf("🌘 [MIDNIGHT] lane ready on %v: %d validators, threshold %d, this validator's key %s",
+	log.Printf("🌘 [MIDNIGHT] lane ready on %v: %d validators, threshold %d, this validator's key %s (each network opens once its endpoints are checked)",
 		enabled, len(roster.Entries), roster.Threshold, midnight.PointHex(pk))
 	return w, nil
+}
+
+// midnightNetworkCheck is the lane's Check for one network (midnightlane.Network.Check): the node serves the genesis this
+// build settles on, the indexer and the node agree on the finalized chain, and the submitter serves this chain. A
+// different genesis or chain is ErrMisconfigured; anything out of reach (a submitter still syncing its wallet, an
+// indexer down) is an outage the lane retries.
+func midnightNetworkCheck(id int64, name string, obs *midnight.Observer, sub *midnight.Submitter, subURL, wantGenesis string,
+	pinned bool) func(context.Context) error {
+	return func(ctx context.Context) error {
+		if pinned {
+			got, err := obs.Genesis(ctx)
+			if err != nil {
+				return fmt.Errorf("reading its genesis: %w", err)
+			}
+			if "0x"+got != wantGenesis {
+				return fmt.Errorf("%w: the node serves genesis 0x%s, this build settles on %s", midnightlane.ErrMisconfigured, got, wantGenesis)
+			}
+		}
+		if _, err := obs.FinalizedHead(ctx); err != nil {
+			return fmt.Errorf("its indexer and node cannot be read together: %w", err)
+		}
+		h, err := sub.Health(ctx)
+		if err != nil {
+			return fmt.Errorf("submitter %s: %w", subURL, err)
+		}
+		if h.ChainID != strconv.FormatInt(id, 10) {
+			return fmt.Errorf("%w: submitter %s serves chain %s", midnightlane.ErrMisconfigured, subURL, h.ChainID)
+		}
+		log.Printf("🌘 [MIDNIGHT] %s (%d): indexer and node agree, submitter %s on network %s", name, id, subURL, h.Network)
+		return nil
+	}
 }
 
 // midnightSettlementsOf is the lane as the proof cycle uses it; a nil interface when no Midnight network is enabled
