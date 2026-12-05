@@ -107,6 +107,30 @@ func TestStoreRestoresEveryField(t *testing.T) {
 	}
 }
 
+func TestStoreRestoresAShieldedMember(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "lane.json")
+	m := testMember()
+	m.Recipient = midnight.Recipient{}
+	m.Shielded = &midnight.ShieldedRecipient{CoinKey: [32]byte{0x77}, EncryptionKey: [32]byte{0x78}}
+	m.Token = [32]byte{0x5e}
+	if err := save(path, map[string]*entry{key(m.IntentID, 6436099): {member: m, queuedAt: time.Unix(10, 0).UTC()}}, jsonCodec{}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := load(path, jsonCodec{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := got[key(m.IntentID, 6436099)].member
+	if g.Shielded == nil || *g.Shielded != *m.Shielded || g.Recipient != (midnight.Recipient{}) || g.Token != m.Token {
+		t.Fatalf("restored %+v", g)
+	}
+	before, _ := m.Transfer([32]byte{1}, 1).Leaf()
+	after, _ := g.Transfer([32]byte{1}, 1).Leaf()
+	if before != after {
+		t.Fatal("the restored member's leaf differs")
+	}
+}
+
 func TestLeadershipRotatesFromCommitTimeTheSameEverywhere(t *testing.T) {
 	r, _ := testRoster(t, 1, 1, 1, 1)
 	l := &Lane{cfg: Config{Roster: r, Turn: time.Minute}}

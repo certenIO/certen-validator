@@ -31,7 +31,8 @@ import (
 // ErrMidnightMember is a Midnight leg the account contract cannot execute as the user signed it.
 var ErrMidnightMember = errors.New("midnight member")
 
-// MidnightMember is what an intent asks of one Midnight network: one unshielded transfer from its account.
+// MidnightMember is what an intent asks of one Midnight network: one transfer from its account, unshielded or (Shielded
+// set, Phase B) a shielded coin paid to a shielded address.
 type MidnightMember struct {
 	IntentID    string
 	ADIURL      string
@@ -40,9 +41,11 @@ type MidnightMember struct {
 	Account     [32]byte // the ADI's account contract
 	ADIHash     [32]byte // keccak256 of the ADI's canonical URL, as the account holds it
 	OperationID [32]byte
-	Recipient   midnight.Recipient
-	Token       [32]byte
-	Amount      *big.Int
+	Recipient   midnight.Recipient // unshielded transfers; zero for a shielded one
+	// Shielded is a shielded transfer's recipient (a version 2 account's executeShielded); nil for an unshielded one.
+	Shielded *midnight.ShieldedRecipient
+	Token    [32]byte
+	Amount   *big.Int
 	// NotBefore is the intent's Accumulate commit time and NotAfter its leg's deadline, unix seconds: the account
 	// executes the transfer only in [NotBefore, NotAfter) of Midnight's block time.
 	NotBefore uint64
@@ -54,8 +57,17 @@ func (m *MidnightMember) Transfer(authorityBook [32]byte, authorityPage uint64) 
 	return &midnight.Transfer{
 		ChainID: uint64(m.ChainID), Account: m.Account, ADIHash: m.ADIHash, OperationID: m.OperationID,
 		AuthorityBook: authorityBook, AuthorityPage: authorityPage, Color: m.Token, Amount: new(big.Int).Set(m.Amount),
-		Recipient: m.Recipient, NotBefore: m.NotBefore, NotAfter: m.NotAfter,
+		Recipient: m.Recipient, NotBefore: m.NotBefore, NotAfter: m.NotAfter, Shielded: m.ShieldedRecipient(),
 	}
+}
+
+// ShieldedRecipient is a copy of the member's shielded recipient (nil for an unshielded transfer).
+func (m *MidnightMember) ShieldedRecipient() *midnight.ShieldedRecipient {
+	if m.Shielded == nil {
+		return nil
+	}
+	r := *m.Shielded
+	return &r
 }
 
 // MidnightMemberFor reads the intent's member on a Midnight network. commitTime is the intent's Accumulate commit time
@@ -114,7 +126,7 @@ func MidnightMemberFor(ci *CertenIntent, chainID int64, commitTime time.Time) (*
 			leg.LegID, chainID, ep.ChainID)
 	}
 	if cd := strings.TrimPrefix(strings.TrimSpace(ep.CallData), "0x"); cd != "" || strings.TrimSpace(ep.DataHash) != "" {
-		return nil, fmt.Errorf("%w: leg %q carries calldata; a Midnight account makes unshielded transfers only",
+		return nil, fmt.Errorf("%w: leg %q carries calldata; a Midnight account makes transfers only",
 			ErrMidnightMember, leg.LegID)
 	}
 	if len(ep.ExpectedEvents) > 0 || len(ep.ExpectedState) > 0 {
@@ -125,32 +137,59 @@ func MidnightMemberFor(ci *CertenIntent, chainID int64, commitTime time.Time) (*
 	if err != nil {
 		return nil, fmt.Errorf("%w: leg %q source account: %v", ErrMidnightMember, leg.LegID, err)
 	}
-	to, err := midnight.ParseRecipient(ep.Target, ep.TargetKind)
-	if err != nil {
-		return nil, fmt.Errorf("%w: leg %q: %v", ErrMidnightMember, leg.LegID, err)
-	}
-	if to.Contract {
-		// Midnight's ledger credits a contract's unshielded balance only when that contract's own circuit receives
-		// the tokens in the same transaction (claimed_unshielded_spends must be real ones; proven on the local
-		// network 2026-12-03, midnight repo logs/account-e2e-*). The account's execute alone can therefore never
-		// settle a contract recipient, so no member is signed for one; a transfer composed with the recipient's
-		// receiving call is not built.
-		return nil, fmt.Errorf("%w: leg %q pays a contract (%s): a Midnight contract receives unshielded tokens only "+
-			"through its own circuit in the same transaction, which an account transfer does not make; pay a user "+
-			"address", ErrMidnightMember, leg.LegID, midnight.TargetKindContract)
-	}
-	token, err := midnight.ParseToken(ep.Token)
-	if err != nil {
-		return nil, fmt.Errorf("%w: leg %q: %v", ErrMidnightMember, leg.LegID, err)
-	}
+	var (
+		to       midnight.Recipient
+		shielded *midnight.ShieldedRecipient
+		token    [32]byte
+		want     [32]byte
+	)
 	amount, ok := new(big.Int).SetString(strings.TrimSpace(ep.Value), 10)
 	if !ok || amount.Sign() <= 0 || amount.BitLen() > 128 {
 		return nil, fmt.Errorf("%w: leg %q value %q is not a decimal amount in [1, 2^128)", ErrMidnightMember,
 			leg.LegID, ep.Value)
 	}
-	want, err := midnight.ExecutionCommitment(uint64(chainID), to, token, amount)
-	if err != nil {
-		return nil, fmt.Errorf("%w: leg %q: %v", ErrMidnightMember, leg.LegID, err)
+	if strings.TrimSpace(ep.TargetKind) == midnight.TargetKindShielded {
+		// A shielded coin of a shielded token, paid to the shielded address (coin key, encryption key) the user signed.
+		r, err := midnight.ParseShieldedRecipient(ep.Target, ep.TargetEncryptionKey)
+		if err != nil {
+			return nil, fmt.Errorf("%w: leg %q: %v", ErrMidnightMember, leg.LegID, err)
+		}
+		if token, err = midnight.ParseShieldedToken(ep.Token); err != nil {
+			return nil, fmt.Errorf("%w: leg %q: %v", ErrMidnightMember, leg.LegID, err)
+		}
+		if amount.BitLen() > 64 {
+			// Midnight's runtime makes no shielded coin above 2^64-1, so no account can hold or pay more in one.
+			return nil, fmt.Errorf("%w: leg %q value %s exceeds the largest shielded coin, 2^64-1", ErrMidnightMember,
+				leg.LegID, amount)
+		}
+		shielded = &r
+		if want, err = midnight.ShieldedExecutionCommitment(uint64(chainID), r, token, amount); err != nil {
+			return nil, fmt.Errorf("%w: leg %q: %v", ErrMidnightMember, leg.LegID, err)
+		}
+	} else {
+		if strings.TrimSpace(ep.TargetEncryptionKey) != "" {
+			return nil, fmt.Errorf("%w: leg %q names an encryption key for a %q recipient; only a shielded one has one",
+				ErrMidnightMember, leg.LegID, ep.TargetKind)
+		}
+		if to, err = midnight.ParseRecipient(ep.Target, ep.TargetKind); err != nil {
+			return nil, fmt.Errorf("%w: leg %q: %v", ErrMidnightMember, leg.LegID, err)
+		}
+		if to.Contract {
+			// Midnight's ledger credits a contract's unshielded balance only when that contract's own circuit receives
+			// the tokens in the same transaction (claimed_unshielded_spends must be real ones; proven on the local
+			// network 2026-12-03, midnight repo logs/account-e2e-*). The account's execute alone can therefore never
+			// settle a contract recipient, so no member is signed for one; a transfer composed with the recipient's
+			// receiving call is not built.
+			return nil, fmt.Errorf("%w: leg %q pays a contract (%s): a Midnight contract receives unshielded tokens only "+
+				"through its own circuit in the same transaction, which an account transfer does not make; pay a user "+
+				"address", ErrMidnightMember, leg.LegID, midnight.TargetKindContract)
+		}
+		if token, err = midnight.ParseToken(ep.Token); err != nil {
+			return nil, fmt.Errorf("%w: leg %q: %v", ErrMidnightMember, leg.LegID, err)
+		}
+		if want, err = midnight.ExecutionCommitment(uint64(chainID), to, token, amount); err != nil {
+			return nil, fmt.Errorf("%w: leg %q: %v", ErrMidnightMember, leg.LegID, err)
+		}
 	}
 	got, err := midnight.ParseHex32(ep.ExecutionCommitment)
 	if err != nil {
@@ -176,7 +215,8 @@ func MidnightMemberFor(ci *CertenIntent, chainID int64, commitTime time.Time) (*
 	copy(adiHash[:], crypto.Keccak256([]byte(adiURL)))
 	return &MidnightMember{
 		IntentID: ci.IntentID, ADIURL: adiURL, ChainID: chainID, LegID: leg.LegID, Account: account, ADIHash: adiHash,
-		OperationID: op, Recipient: to, Token: token, Amount: amount, NotBefore: uint64(nb), NotAfter: uint64(leg.DeadlineTimestamp),
+		OperationID: op, Recipient: to, Shielded: shielded, Token: token, Amount: amount, NotBefore: uint64(nb),
+		NotAfter: uint64(leg.DeadlineTimestamp),
 	}, nil
 }
 

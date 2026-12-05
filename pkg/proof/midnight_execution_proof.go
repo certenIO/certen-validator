@@ -17,20 +17,20 @@ import (
 // Component 5 on Midnight: build and verify offline
 // =============================================================================
 //
-// A Midnight settlement is one transaction whose execute on the member's CERTEN account contract consumed the member's
-// leaf and sent the transfer. The component carries the transfer, the transaction's facts as this validator's own
+// A Midnight settlement is one transaction whose execute (executeShielded for a shielded transfer) on the member's CERTEN
+// account contract consumed the member's leaf and sent the transfer. The component carries the transfer, the transaction's facts as this validator's own
 // indexer and node reported them, every contract call with the state it left, and the unshielded outputs. Offline,
 // VerifyMidnightExecutionProof checks that:
 //   - the leaf recomputed from the transfer (midnight.Transfer.Leaf) is the stated leaf, for the stated account and chain;
 //   - the transaction succeeded and called execute on that account, leaving the stated contract state;
 //   - that state, decoded in Go (mnstate, a port of Midnight's own deserializer), is the account of this chain, ADI and
 //     governing book, with the leaf consumed;
-//   - a transfer to a user created the user's output (recipient, token, amount);
+//   - a transfer to an unshielded user created the user's output (recipient, token, amount). A shielded payment shows no
+//     owner or value on chain: what proves it is the shielded leaf consumed in a genuine version 2 account's state,
+//     which only the pinned executeShielded circuit consumes, paying exactly its token and amount to its coin key in
+//     the same transaction;
 //   - the facts hash to the stated result_hash, the hash the Phase 8 quorum signed.
 // What it does not check offline is that the block is final: see MidnightFinalityStatement.
-
-// midnightExecuteEntryPoint is the account contract's circuit that settles a member.
-const midnightExecuteEntryPoint = "execute"
 
 // midnightSuccess is the indexer's status of a transaction that fully succeeded.
 const midnightSuccess = "SUCCESS"
@@ -50,9 +50,9 @@ func NewMidnightExecutionProof(t *midnight.Transfer, obs *midnight.Observation, 
 	if err != nil {
 		return nil, fmt.Errorf("midnight execution proof: %w", err)
 	}
-	kind := midnight.TargetKindUser
-	if t.Recipient.Contract {
-		kind = midnight.TargetKindContract
+	recipient, encKey := t.Recipient.Address, ""
+	if t.Shielded != nil {
+		recipient, encKey = t.Shielded.CoinKey, hex.EncodeToString(t.Shielded.EncryptionKey[:])
 	}
 	p := &MidnightExecutionProof{
 		ChainID:     t.ChainID,
@@ -61,22 +61,23 @@ func NewMidnightExecutionProof(t *midnight.Transfer, obs *midnight.Observation, 
 		BlockHash:   obs.BlockHash,
 		BlockTime:   obs.BlockTimeMillis,
 		Status:      obs.Status,
-		EntryPoint:  midnightExecuteEntryPoint,
+		EntryPoint:  t.EntryPoint(),
 		Account:     hex.EncodeToString(t.Account[:]),
 		Leaf:        hex.EncodeToString(leaf[:]),
 		Transfer: MidnightTransfer{
-			ChainID:       t.ChainID,
-			Account:       hex.EncodeToString(t.Account[:]),
-			ADIHash:       hex.EncodeToString(t.ADIHash[:]),
-			OperationID:   hex.EncodeToString(t.OperationID[:]),
-			AuthorityBook: hex.EncodeToString(t.AuthorityBook[:]),
-			AuthorityPage: t.AuthorityPage,
-			Color:         hex.EncodeToString(t.Color[:]),
-			Amount:        t.Amount.String(),
-			RecipientKind: kind,
-			Recipient:     hex.EncodeToString(t.Recipient.Address[:]),
-			NotBefore:     t.NotBefore,
-			NotAfter:      t.NotAfter,
+			ChainID:                t.ChainID,
+			Account:                hex.EncodeToString(t.Account[:]),
+			ADIHash:                hex.EncodeToString(t.ADIHash[:]),
+			OperationID:            hex.EncodeToString(t.OperationID[:]),
+			AuthorityBook:          hex.EncodeToString(t.AuthorityBook[:]),
+			AuthorityPage:          t.AuthorityPage,
+			Color:                  hex.EncodeToString(t.Color[:]),
+			Amount:                 t.Amount.String(),
+			RecipientKind:          t.Kind(),
+			Recipient:              hex.EncodeToString(recipient[:]),
+			RecipientEncryptionKey: encKey,
+			NotBefore:              t.NotBefore,
+			NotAfter:               t.NotAfter,
 		},
 		Calls:           make([]MidnightCall, 0, len(obs.Calls)),
 		Outputs:         make([]MidnightOutput, 0, len(obs.Outputs)),
@@ -90,6 +91,9 @@ func NewMidnightExecutionProof(t *midnight.Transfer, obs *midnight.Observation, 
 		p.Calls = append(p.Calls, MidnightCall{Address: hex.EncodeToString(c.Address[:]), EntryPoint: c.EntryPoint,
 			State: hex.EncodeToString(c.State)})
 	}
+	// Always a list, empty when the transaction created no unshielded output (a shielded payment): the format's field is a
+	// list, which a verifier reading JSON checks.
+	p.Outputs = make([]MidnightOutput, 0, len(obs.Outputs))
 	for _, o := range obs.Outputs {
 		if o.Value == nil {
 			return nil, errors.New("midnight execution proof: an output has no value")
@@ -156,8 +160,8 @@ func VerifyMidnightExecutionProof(c *MidnightExecutionProof) error {
 	if c.Status != midnightSuccess {
 		return fail("the transaction's status is %q, not %s: it settled nothing", c.Status, midnightSuccess)
 	}
-	if c.EntryPoint != midnightExecuteEntryPoint {
-		return fail("entry point %q is not the account's %s", c.EntryPoint, midnightExecuteEntryPoint)
+	if c.EntryPoint != t.EntryPoint() {
+		return fail("entry point %q is not the account's %s", c.EntryPoint, t.EntryPoint())
 	}
 	if c.FinalizedHeight < c.BlockHeight {
 		return fail("the node's finalized head %d was below the settlement's block %d", c.FinalizedHeight, c.BlockHeight)
@@ -182,13 +186,13 @@ func VerifyMidnightExecutionProof(c *MidnightExecutionProof) error {
 		if err != nil || hex.EncodeToString(st) != mc.State {
 			return fail("call %d state is not lowercase hex", i)
 		}
-		if addr == account && mc.EntryPoint == midnightExecuteEntryPoint && bytes.Equal(st, state) {
+		if addr == account && mc.EntryPoint == t.EntryPoint() && bytes.Equal(st, state) {
 			executed = true
 		}
 		calls = append(calls, midnight.Call{Address: addr, EntryPoint: mc.EntryPoint, State: st})
 	}
 	if !executed {
-		return fail("the transaction made no execute on account %x that left the stated contract state", account)
+		return fail("the transaction made no %s on account %x that left the stated contract state", t.EntryPoint(), account)
 	}
 	// The contract is a genuine, immutable CERTEN account: its operations are exactly the account's, their verifier
 	// keys the pinned ones, and no maintenance committee can replace them. Only then do its consumed leaves mean that
@@ -205,6 +209,9 @@ func VerifyMidnightExecutionProof(c *MidnightExecutionProof) error {
 	}
 	if acct.GoverningBook != t.AuthorityBook {
 		return fail("the account's governing book %x is not the transfer's authority book %x", acct.GoverningBook, t.AuthorityBook)
+	}
+	if t.Shielded != nil && acct.Version != 2 {
+		return fail("a shielded transfer settles only on a version 2 account; this one is version %d", acct.Version)
 	}
 	if !acct.Consumed(leaf) {
 		return fail("the leaf %x is not consumed in the account's state", leaf)
@@ -227,12 +234,12 @@ func VerifyMidnightExecutionProof(c *MidnightExecutionProof) error {
 		if err != nil {
 			return fail("output %d value: %v", i, err)
 		}
-		if !t.Recipient.Contract && owner == t.Recipient.Address && token == t.Color && v.Cmp(t.Amount) == 0 {
+		if t.Shielded == nil && !t.Recipient.Contract && owner == t.Recipient.Address && token == t.Color && v.Cmp(t.Amount) == 0 {
 			paid = true
 		}
 		outputs = append(outputs, midnight.Output{Owner: owner, Token: token, Value: v})
 	}
-	if !t.Recipient.Contract && !paid {
+	if t.Shielded == nil && !t.Recipient.Contract && !paid {
 		return fail("the transaction created no output of %s of token %x to the recipient %x", t.Amount, t.Color, t.Recipient.Address)
 	}
 
@@ -252,13 +259,14 @@ func VerifyMidnightExecutionProof(c *MidnightExecutionProof) error {
 // parse reads the transfer's fields, each in its one canonical form.
 func (m *MidnightTransfer) parse() (*midnight.Transfer, error) {
 	t := &midnight.Transfer{ChainID: m.ChainID, AuthorityPage: m.AuthorityPage, NotBefore: m.NotBefore, NotAfter: m.NotAfter}
+	var recipient [32]byte
 	for _, f := range []struct {
 		name string
 		s    string
 		dst  *[32]byte
 	}{
 		{"account", m.Account, &t.Account}, {"adi_hash", m.ADIHash, &t.ADIHash}, {"operation_id", m.OperationID, &t.OperationID},
-		{"authority_book", m.AuthorityBook, &t.AuthorityBook}, {"color", m.Color, &t.Color}, {"recipient", m.Recipient, &t.Recipient.Address},
+		{"authority_book", m.AuthorityBook, &t.AuthorityBook}, {"color", m.Color, &t.Color}, {"recipient", m.Recipient, &recipient},
 	} {
 		v, err := hex32(f.s)
 		if err != nil {
@@ -271,12 +279,23 @@ func (m *MidnightTransfer) parse() (*midnight.Transfer, error) {
 		return nil, fmt.Errorf("amount: %w", err)
 	}
 	t.Amount = amount
+	if m.RecipientKind != midnight.TargetKindShielded && m.RecipientEncryptionKey != "" {
+		return nil, fmt.Errorf("recipient_encryption_key is set for a %q recipient", m.RecipientKind)
+	}
 	switch m.RecipientKind {
 	case midnight.TargetKindUser:
+		t.Recipient.Address = recipient
 	case midnight.TargetKindContract:
-		t.Recipient.Contract = true
+		t.Recipient = midnight.Recipient{Contract: true, Address: recipient}
+	case midnight.TargetKindShielded:
+		enc, err := hex32(m.RecipientEncryptionKey)
+		if err != nil {
+			return nil, fmt.Errorf("recipient_encryption_key: %w", err)
+		}
+		t.Shielded = &midnight.ShieldedRecipient{CoinKey: recipient, EncryptionKey: enc}
 	default:
-		return nil, fmt.Errorf("recipient_kind %q is neither %q nor %q", m.RecipientKind, midnight.TargetKindUser, midnight.TargetKindContract)
+		return nil, fmt.Errorf("recipient_kind %q is not %q, %q or %q", m.RecipientKind, midnight.TargetKindUser,
+			midnight.TargetKindContract, midnight.TargetKindShielded)
 	}
 	return t, nil
 }

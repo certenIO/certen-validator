@@ -263,11 +263,14 @@ type ExecutionPayload struct {
 	ExpectedState []ExpectedStatePayload `json:"expectedState,omitempty"`
 
 	// Midnight legs only (pkg/midnight commitment.go). TargetKind says what Target is: "user" (an unshielded user
-	// address, 32 bytes) or "contract" (a contract address, 32 bytes). Token is the unshielded token type, 32-byte hex;
-	// empty is NIGHT, the native token. ExecutionCommitment is then midnight.ExecutionCommitment over the chain, the
+	// address, 32 bytes), "contract" (a contract address, 32 bytes) or "shielded" (a shielded address's coin public
+	// key, 32 bytes, with its encryption public key in TargetEncryptionKey). Token is the token type, 32-byte hex: for
+	// user and contract the unshielded type, empty being NIGHT; for shielded the shielded type, required.
+	// ExecutionCommitment is then midnight.ExecutionCommitment (or ShieldedExecutionCommitment) over the chain, the
 	// recipient, the token and the amount.
-	TargetKind string `json:"targetKind,omitempty"`
-	Token      string `json:"token,omitempty"`
+	TargetKind          string `json:"targetKind,omitempty"`
+	Token               string `json:"token,omitempty"`
+	TargetEncryptionKey string `json:"targetEncryptionKey,omitempty"`
 }
 
 // ExpectedEventPayload is a committed event the call must emit (RB-4).

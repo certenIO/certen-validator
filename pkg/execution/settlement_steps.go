@@ -88,12 +88,12 @@ func (o *UnifiedOrchestrator) settlementSteps(targetChain string, observations [
 	}, nil
 }
 
-// MidnightSettlementStep is the one call a Midnight member was settled by: the execute circuit of its CERTEN account
-// contract, in a finalized transaction. Midnight has no anchor contract and no function selectors (the quorum's
+// MidnightSettlementStep is the one call a Midnight member was settled by: the execute circuit (executeShielded for a
+// shielded transfer) of its CERTEN account contract, in a finalized transaction. Midnight has no anchor contract and no function selectors (the quorum's
 // signatures go to the account itself), so there is no step 1 or 2 and nothing is stated for them.
 type MidnightSettlementStep struct {
 	Account         string `json:"account"`     // the account contract's address, 64 hex, no 0x
-	EntryPoint      string `json:"entry_point"` // "execute"
+	EntryPoint      string `json:"entry_point"` // "execute", or "executeShielded"
 	TxHash          string `json:"tx_hash"`     // 64 hex, no 0x
 	BlockHeight     uint64 `json:"block_height"`
 	BlockHash       string `json:"block_hash"` // 64 hex, no 0x
@@ -103,7 +103,8 @@ type MidnightSettlementStep struct {
 
 // midnightSettlementSteps is settlementSteps on a Midnight network: the settlement the Phase 7 gate proved
 // (cycle.MidnightSettlement), as this validator observed it. Without the gate's proof, or without the observation of
-// that transaction calling execute on the member's account, it is an error: nothing is stated in its place.
+// that transaction calling the transfer's entry point on the member's account, it is an error: nothing is stated in its
+// place.
 func midnightSettlementSteps(ms *MidnightSettlement, observations []*chain.ObservationResult) (*MidnightSettlementStep, error) {
 	if ms == nil {
 		return nil, fmt.Errorf("the Midnight settlement gate proved no settlement for this member")
@@ -123,18 +124,19 @@ func midnightSettlementSteps(ms *MidnightSettlement, observations []*chain.Obser
 	if m.Height != ms.Height {
 		return nil, fmt.Errorf("the settlement %s was proven at block %d, observed at block %d", tx, ms.Height, m.Height)
 	}
+	entry := ms.Transfer.EntryPoint()
 	called := false
 	for _, c := range m.Calls {
-		if c.Address == ms.Transfer.Account && c.EntryPoint == "execute" {
+		if c.Address == ms.Transfer.Account && c.EntryPoint == entry {
 			called = true
 			break
 		}
 	}
 	if !called {
-		return nil, fmt.Errorf("the settlement %s made no execute on account %x", tx, ms.Transfer.Account)
+		return nil, fmt.Errorf("the settlement %s made no %s on account %x", tx, entry, ms.Transfer.Account)
 	}
 	return &MidnightSettlementStep{
-		Account: hex.EncodeToString(ms.Transfer.Account[:]), EntryPoint: "execute", TxHash: m.TxHash,
+		Account: hex.EncodeToString(ms.Transfer.Account[:]), EntryPoint: entry, TxHash: m.TxHash,
 		BlockHeight: m.Height, BlockHash: m.BlockHash, BlockTimeMillis: m.BlockTimeMillis, Leaf: hex.EncodeToString(ms.Leaf[:]),
 	}, nil
 }

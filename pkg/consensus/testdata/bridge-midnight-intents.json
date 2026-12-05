@@ -33,9 +33,9 @@
      },
      "leg_count": 1,
      "execution_mode": "sequential",
-     "intent_id": "9d1f64af-b2e4-4406-9c74-5924040d623d",
+     "intent_id": "c41ac427-6bc2-4370-aa18-58961166bb1a",
      "created_by": "acc://alice.acme",
-     "created_at": "2026-12-03T13:37:48.164Z",
+     "created_at": "2026-12-04T23:11:23.037Z",
      "intent_class": "native_transfer",
      "tags": [
       "multi-leg",
@@ -47,7 +47,7 @@
     {
      "protocol": "CERTEN",
      "version": "2.0",
-     "operationGroupId": "9d1f64af-b2e4-4406-9c74-5924040d623d",
+     "operationGroupId": "c41ac427-6bc2-4370-aa18-58961166bb1a",
      "legs": [
       {
        "legId": "leg-1",
@@ -81,7 +81,7 @@
          "quorum_not_met"
         ]
        },
-       "deadline_timestamp": 1796308668,
+       "deadline_timestamp": 1796429483,
        "executionPayload": {
         "target": "c47e6c72e7dea94a6973d6ca600978f1ea9e26553b3b161e07a851acf8e2eac1",
         "targetKind": "user",
@@ -125,7 +125,7 @@
       "required_key_page": "acc://alice.acme/book/1",
       "signature_threshold": 1,
       "required_signers": [
-       "b224bd2aa962d56ec292cfabd01644fbe447380c1732f93b122155077d7c00f1"
+       "217e380c893507c863fad7f03710cb38249892fe934760a5e43f585b3de872c0"
       ],
       "roles": [
        {
@@ -157,14 +157,14 @@
      }
     },
     {
-     "nonce": "certen_multileg_1796305068180_eead760320bc80500ae700acf416b2c7",
-     "created_at": 1796305068,
-     "expires_at": 1796310768,
-     "intent_hash": "0x3e1edd58b38cc80ba7bef583499a3c16fb18159f347fa14436dd667738f1aed9",
+     "nonce": "certen_multileg_1796425883059_c04e9a5897e4a716bc81fead9afb9e91",
+     "created_at": 1796425883,
+     "expires_at": 1796431583,
+     "intent_hash": "0x2e6a6f5c7541ffcee326a4f8d3fa6b5d5be989298b535a62f776cd6c16ae10e3",
      "chain_nonces": {},
      "execution_window": {
-      "start_time": 1796305068,
-      "end_time": 1796310768,
+      "start_time": 1796425883,
+      "end_time": 1796431583,
       "grace_period_minutes": null,
       "max_retries": 0
      },
@@ -207,9 +207,9 @@
      },
      "leg_count": 1,
      "execution_mode": "sequential",
-     "intent_id": "911b4e9c-738e-4f5f-b48b-5dc0e2f825e6",
+     "intent_id": "e6e4a89d-7ca8-4c91-ae05-9e8269fa855c",
      "created_by": "acc://alice.acme",
-     "created_at": "2026-12-03T13:37:48.241Z",
+     "created_at": "2026-12-04T23:11:23.120Z",
      "intent_class": "token_transfer",
      "tags": [
       "multi-leg",
@@ -221,7 +221,7 @@
     {
      "protocol": "CERTEN",
      "version": "2.0",
-     "operationGroupId": "911b4e9c-738e-4f5f-b48b-5dc0e2f825e6",
+     "operationGroupId": "e6e4a89d-7ca8-4c91-ae05-9e8269fa855c",
      "legs": [
       {
        "legId": "leg-1",
@@ -255,7 +255,7 @@
          "quorum_not_met"
         ]
        },
-       "deadline_timestamp": 1796308668,
+       "deadline_timestamp": 1796429483,
        "executionPayload": {
         "target": "1111111111111111111111111111111111111111111111111111111111111111",
         "targetKind": "user",
@@ -299,7 +299,7 @@
       "required_key_page": "acc://alice.acme/book/1",
       "signature_threshold": 1,
       "required_signers": [
-       "b224bd2aa962d56ec292cfabd01644fbe447380c1732f93b122155077d7c00f1"
+       "217e380c893507c863fad7f03710cb38249892fe934760a5e43f585b3de872c0"
       ],
       "roles": [
        {
@@ -331,14 +331,191 @@
      }
     },
     {
-     "nonce": "certen_multileg_1796305068253_405ad92fb6fa8072c5a700899e71002b",
-     "created_at": 1796305068,
-     "expires_at": 1796310768,
-     "intent_hash": "0x2bd2642f654349929995cfbc0002744e84947521c5b83396e6da1b3ac5bc2ed0",
+     "nonce": "certen_multileg_1796425883130_c58cda01de2876d7eaf3abcc785cb728",
+     "created_at": 1796425883,
+     "expires_at": 1796431583,
+     "intent_hash": "0x9ecd5c5a1d644e847b834bb1b5b4b0331b72a7eb065a15122430c4f040488964",
      "chain_nonces": {},
      "execution_window": {
-      "start_time": 1796305068,
-      "end_time": 1796310768,
+      "start_time": 1796425883,
+      "end_time": 1796431583,
+      "grace_period_minutes": null,
+      "max_retries": 0
+     },
+     "security": {
+      "double_spending_protection": true,
+      "replay_attack_prevention": true,
+      "temporal_validation": "strict",
+      "nonce_validation": "required"
+     }
+    }
+   ]
+  },
+  {
+   "name": "a shielded token to a shielded address",
+   "targetKind": "shielded",
+   "recipient": "7777777777777777777777777777777777777777777777777777777777777777",
+   "recipientEncryptionKey": "7878787878787878787878787878787878787878787878787878787878787878",
+   "token": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+   "amount": "40",
+   "blobs": [
+    {
+     "kind": "CERTEN_INTENT",
+     "version": "2.0",
+     "proof_class": "on_demand",
+     "intentType": "single_leg_cross_chain_transfer",
+     "description": "Multi-leg transfer with 1 legs",
+     "organizationAdi": "acc://alice.acme",
+     "initiator": {
+      "adi": "acc://alice.acme",
+      "by": "acc://alice.acme",
+      "role": "not_assessed"
+     },
+     "priority": "high",
+     "risk_level": "not_assessed",
+     "compliance_required": null,
+     "regulatory_jurisdiction": "not_assessed",
+     "estimated_gas": "not_assessed",
+     "estimated_fees": {
+      "network_fee_gwei": "not_assessed",
+      "priority_fee_gwei": "not_assessed",
+      "total_cost_eth": "not_assessed"
+     },
+     "leg_count": 1,
+     "execution_mode": "sequential",
+     "intent_id": "f627c521-3151-424e-8ac1-4e8ba14a1cf5",
+     "created_by": "acc://alice.acme",
+     "created_at": "2026-12-04T23:11:23.162Z",
+     "intent_class": "token_transfer",
+     "tags": [
+      "multi-leg",
+      "sequential",
+      "midnight-local",
+      "sht"
+     ]
+    },
+    {
+     "protocol": "CERTEN",
+     "version": "2.0",
+     "operationGroupId": "f627c521-3151-424e-8ac1-4e8ba14a1cf5",
+     "legs": [
+      {
+       "legId": "leg-1",
+       "role": "payment",
+       "chain": "midnight-local",
+       "chainId": 6436099,
+       "network": "midnight-local",
+       "asset": {
+        "symbol": "SHT",
+        "decimals": 0,
+        "native": false,
+        "contract_address": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+        "verified": null
+       },
+       "from": "abababababababababababababababababababababababababababababababab",
+       "to": "7777777777777777777777777777777777777777777777777777777777777777",
+       "amountEth": "40",
+       "amountWei": "40",
+       "amount_star": "40",
+       "sequence_order": 0,
+       "depends_on_legs": [],
+       "max_retries": 0,
+       "priority": 0,
+       "execution_sequence": 1,
+       "conditional_execution": false,
+       "rollback_conditions": {
+        "timeout_seconds": 3600,
+        "failure_modes": [
+         "insufficient_balance",
+         "outside_execution_window",
+         "quorum_not_met"
+        ]
+       },
+       "deadline_timestamp": 1796429483,
+       "executionPayload": {
+        "target": "7777777777777777777777777777777777777777777777777777777777777777",
+        "targetKind": "shielded",
+        "targetEncryptionKey": "7878787878787878787878787878787878787878787878787878787878787878",
+        "token": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+        "value": "40",
+        "chainId": 6436099,
+        "callData": "",
+        "dataHash": "",
+        "executionCommitment": "0x214c33ce251ebf3625455c0918a0835d2d44efbf22e19833a40600e649b3584a"
+       }
+      }
+     ],
+     "execution_mode": "sequential",
+     "leg_dependencies": [],
+     "timeout_policy": {
+      "per_leg_timeout_seconds": 3600,
+      "total_timeout_seconds": 3600,
+      "grace_period_seconds": null
+     },
+     "atomicity": {
+      "mode": "best_effort",
+      "rollback_strategy": "partial_allowed",
+      "partial_execution_allowed": true
+     },
+     "execution_constraints": {
+      "mode": "sequential",
+      "max_execution_time_seconds": 3600,
+      "required_confirmations": "finalized",
+      "parallel_execution": false
+     },
+     "cross_chain_routing": {
+      "bridge_type": "certen_anchor_v8.2",
+      "relay_mechanism": "proof_based",
+      "finality_requirements": "finalized"
+     }
+    },
+    {
+     "organizationAdi": "acc://alice.acme",
+     "authorization": {
+      "required_key_book": "acc://alice.acme/book",
+      "required_key_page": "acc://alice.acme/book/1",
+      "signature_threshold": 1,
+      "required_signers": [
+       "217e380c893507c863fad7f03710cb38249892fe934760a5e43f585b3de872c0"
+      ],
+      "roles": [
+       {
+        "role": "DEFAULT_SIGNER",
+        "keyPage": "acc://alice.acme/book/1"
+       }
+      ],
+      "authorization_hash": "0x8eee8cabd85c3fcfe64805bee795f6eb0e4e95dcbc803768afee147df9b34121",
+      "authorities": [
+       {
+        "url": "acc://alice.acme/book",
+        "disabled": false
+       }
+      ],
+      "additional_authorities": []
+     },
+     "validation_rules": {
+      "max_amount": null,
+      "daily_limit": null,
+      "requires_approval": null,
+      "risk_level": "not_assessed",
+      "enforced": false
+     },
+     "compliance_checks": {
+      "aml_required": "not_checked",
+      "kyc_verified": "not_checked",
+      "sanctions_check": "not_checked",
+      "jurisdiction": "not_checked"
+     }
+    },
+    {
+     "nonce": "certen_multileg_1796425883173_6b7cc01d87dfb86745d54d65db6fe491",
+     "created_at": 1796425883,
+     "expires_at": 1796431583,
+     "intent_hash": "0xcb556dfb0f3368304b095971a3014e8a539bb0ad4edbaf2ac9cbce2710c21839",
+     "chain_nonces": {},
+     "execution_window": {
+      "start_time": 1796425883,
+      "end_time": 1796431583,
       "grace_period_minutes": null,
       "max_retries": 0
      },

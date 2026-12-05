@@ -48,17 +48,66 @@ type Transfer struct {
 	OperationID   [32]byte // the Accumulate 4-blob intent hash
 	AuthorityBook [32]byte // keccak256 of the authorizing key book's canonical URL
 	AuthorityPage uint64
-	Color         [32]byte // the unshielded token type (all zero: NIGHT)
+	Color         [32]byte // the token type: unshielded (all zero: NIGHT), or shielded when Shielded is set
 	Amount        *big.Int // Uint<128>
 	Recipient     Recipient
 	NotBefore     uint64 // block time, seconds
 	NotAfter      uint64
+	// Shielded, when set, makes this a shielded transfer (Phase B, a version 2 account's executeShielded): a shielded
+	// coin of Color paid to this shielded address. Recipient is then unused and must be zero.
+	Shielded *ShieldedRecipient
 }
 
 var errAmount = errors.New("midnight: amount must be in [1, 2^128)")
 
-// Leaf is the transfer's leaf: what the account reconstructs and consumes, and what the validators sign.
+// Entry points of the account contract that settle a transfer.
+const (
+	EntryPointExecute         = "execute"
+	EntryPointExecuteShielded = "executeShielded"
+)
+
+// EntryPoint is the account circuit that executes the transfer, and the only one that can consume its leaf.
+func (t *Transfer) EntryPoint() string {
+	if t.Shielded != nil {
+		return EntryPointExecuteShielded
+	}
+	return EntryPointExecute
+}
+
+// Kind is the transfer's recipient kind as an intent states it: TargetKindUser, TargetKindContract or TargetKindShielded.
+func (t *Transfer) Kind() string {
+	switch {
+	case t.Shielded != nil:
+		return TargetKindShielded
+	case t.Recipient.Contract:
+		return TargetKindContract
+	}
+	return TargetKindUser
+}
+
+// Shield is the shielded transfer t is, when it is one.
+func (t *Transfer) Shield() (*ShieldedTransfer, error) {
+	if t.Shielded == nil {
+		return nil, errors.New("midnight: not a shielded transfer")
+	}
+	if t.Recipient != (Recipient{}) {
+		return nil, errors.New("midnight: a shielded transfer names no unshielded recipient")
+	}
+	return &ShieldedTransfer{ChainID: t.ChainID, Account: t.Account, ADIHash: t.ADIHash, OperationID: t.OperationID,
+		AuthorityBook: t.AuthorityBook, AuthorityPage: t.AuthorityPage, Color: t.Color, Amount: t.Amount, Recipient: *t.Shielded,
+		NotBefore: t.NotBefore, NotAfter: t.NotAfter}, nil
+}
+
+// Leaf is the transfer's leaf: what the account reconstructs and consumes, and what the validators sign. A shielded
+// transfer's is the shielded leaf (certen:mn:shielded:v1), which no unshielded execute can consume.
 func (t *Transfer) Leaf() ([32]byte, error) {
+	if t.Shielded != nil {
+		s, err := t.Shield()
+		if err != nil {
+			return [32]byte{}, err
+		}
+		return s.Leaf()
+	}
 	if t.Amount == nil || t.Amount.Sign() <= 0 || t.Amount.BitLen() > 128 {
 		return [32]byte{}, errAmount
 	}
