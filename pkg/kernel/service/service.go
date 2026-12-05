@@ -411,6 +411,11 @@ func (s *Service) step(ctx context.Context, k attest.LegKey, w *legWork) error {
 	if time.Now().Before(w.relayAfter) {
 		return nil
 	}
+	// Past the window no block can take the leg (the kernel refuses OutsideWindow): it is not relayed, and it
+	// expires when a finalized block's time passes notAfter.
+	if uint64(time.Now().Unix()) > w.leg.Leg.NotAfter {
+		return nil
+	}
 	if !relay.ShouldRelay(s.cfg.Roster, s.cfg.Me, w.leg.Chain.ChainID, k.TxHash, w.certifiedAt, time.Now(),
 		time.Duration(s.cfg.Set.RelayGrace)*time.Second) {
 		return nil

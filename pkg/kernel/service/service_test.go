@@ -147,7 +147,7 @@ func fixture(t *testing.T) (*v1set.Set, []*attest.Signer, *intents.Certified, in
 	copy(kernel[:], kb)
 	tx := [32]byte{0x77}
 	leg := derivation.Leg{ChainID: ch.ChainID, Kernel: kernel, Kind: derivation.KindExecute, PayloadHash: derivation.Keccak(payload),
-		Epoch: [32]byte{5}, NotBefore: 1000, NotAfter: 2000}
+		Epoch: [32]byte{5}, NotBefore: uint64(time.Now().Unix()) - 60, NotAfter: uint64(time.Now().Unix()) + 3600}
 	id, _ := derivation.PrincipalAccountID(v1settest.Principal)
 	cert := &intents.Certified{TxHash: tx, Principal: v1settest.Principal, Legs: []intents.LegResult{{
 		Index: 0, Leg: leg, Leaf: derivation.Leaf(leg, id, tx), Payload: payload, Chain: ch, State: intents.StateCertifying}}}
@@ -397,5 +397,18 @@ func TestAFailedChainReadBacksOff(t *testing.T) {
 		if got := readBackoff(i + 1); got != w {
 			t.Fatalf("failure %d: %v, want %v", i+1, got, w)
 		}
+	}
+}
+
+// Past its window a leg is not relayed (no block can take it): nothing is estimated, sent or recorded.
+func TestALegPastItsWindowIsNotRelayed(t *testing.T) {
+	store := &memStore{}
+	ch := &chain{epoch: [32]byte{5}}
+	svc, cert := relayingService(t, store, ch)
+	k := attest.LegKey{TxHash: cert.TxHash, LegIndex: 0}
+	svc.work[k].leg.Leg.NotAfter = uint64(time.Now().Unix()) - 1
+	svc.tick(context.Background())
+	if ch.sent != 0 || len(store.attempts) != 0 {
+		t.Fatalf("sent %d attempts %v", ch.sent, store.attempts)
 	}
 }
