@@ -243,36 +243,14 @@ func (o *Observer) ContractState(ctx context.Context, address [32]byte) (state [
 	return state, data.Block.Height, nil
 }
 
-// BlockTime is the node's finalized head time in seconds, as the indexer reports it for that height: the clock a
-// non-settlement is judged by.
+// FinalizedTime is the time in seconds of the agreed finalized head (FinalizedHead): the clock a non-settlement is
+// judged by, never ahead of the node's finality.
 func (o *Observer) FinalizedTime(ctx context.Context) (height uint64, unixSeconds int64, err error) {
-	var head string
-	if err := o.rpc(ctx, "chain_getFinalizedHead", []any{}, &head); err != nil {
+	b, err := o.FinalizedHead(ctx)
+	if err != nil {
 		return 0, 0, err
 	}
-	var hdr struct {
-		Number string `json:"number"`
-	}
-	if err := o.rpc(ctx, "chain_getHeader", []any{head}, &hdr); err != nil {
-		return 0, 0, err
-	}
-	if height, err = strconv.ParseUint(strings.TrimPrefix(hdr.Number, "0x"), 16, 64); err != nil {
-		return 0, 0, err
-	}
-	var data struct {
-		Block *struct {
-			Hash      string `json:"hash"`
-			Timestamp int64  `json:"timestamp"`
-		} `json:"block"`
-	}
-	q := `query($h: Int!) { block(offset: { height: $h }) { hash timestamp } }`
-	if err := o.graphql(ctx, q, map[string]any{"h": height}, &data); err != nil {
-		return 0, 0, err
-	}
-	if data.Block == nil || strings.ToLower(strings.TrimPrefix(data.Block.Hash, "0x")) != strings.ToLower(strings.TrimPrefix(head, "0x")) {
-		return 0, 0, errors.New("midnight: the indexer has not reached the node's finalized head")
-	}
-	return height, data.Block.Timestamp / 1000, nil
+	return b.Height, b.TimeMillis / 1000, nil
 }
 
 func (o *Observer) graphql(ctx context.Context, query string, vars map[string]any, out any) error {
@@ -393,8 +371,14 @@ type Block struct {
 	TimeMillis int64
 }
 
-// FinalizedHead is the node's finalized head, with its time from the indexer (whose hash for that height must be the
-// node's).
+// MaxIndexerLag is how many blocks the indexer may trail the node's finalized head. The indexer reaches a block a
+// moment after the node finalizes it, so a read in between finds the node one block ahead; a larger gap is an indexer
+// that has stopped following the chain, and is an error rather than a stale clock.
+const MaxIndexerLag = 10
+
+// FinalizedHead is the latest block both the node has finalized and the indexer has reached, with its time from the
+// indexer, whose hash for that height must be the node's: the node's finalized head, or the indexer's head when it
+// trails the node by at most MaxIndexerLag blocks.
 func (o *Observer) FinalizedHead(ctx context.Context) (Block, error) {
 	var head string
 	if err := o.rpc(ctx, "chain_getFinalizedHead", []any{}, &head); err != nil {
@@ -406,11 +390,30 @@ func (o *Observer) FinalizedHead(ctx context.Context) (Block, error) {
 	if err := o.rpc(ctx, "chain_getHeader", []any{head}, &hdr); err != nil {
 		return Block{}, err
 	}
-	h, err := strconv.ParseUint(strings.TrimPrefix(hdr.Number, "0x"), 16, 64)
+	fin, err := strconv.ParseUint(strings.TrimPrefix(hdr.Number, "0x"), 16, 64)
 	if err != nil {
 		return Block{}, fmt.Errorf("midnight: finalized header number %q", hdr.Number)
 	}
-	return o.finalizedBlock(ctx, h, h)
+	var data struct {
+		Block *struct {
+			Height uint64 `json:"height"`
+		} `json:"block"`
+	}
+	if err := o.graphql(ctx, `query { block { height } }`, map[string]any{}, &data); err != nil {
+		return Block{}, err
+	}
+	if data.Block == nil {
+		return Block{}, errors.New("midnight: the indexer has no blocks")
+	}
+	h := fin
+	if data.Block.Height < fin {
+		if fin-data.Block.Height > MaxIndexerLag {
+			return Block{}, fmt.Errorf("midnight: the indexer is at block %d, %d behind the node's finalized head %d",
+				data.Block.Height, fin-data.Block.Height, fin)
+		}
+		h = data.Block.Height
+	}
+	return o.finalizedBlock(ctx, h, fin)
 }
 
 // finalizedBlock reads block h from the indexer, checks the node has the same hash at h, and that h ≤ fin.
