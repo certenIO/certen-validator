@@ -91,16 +91,19 @@ func (e *Eth) Send(ctx context.Context, to [20]byte, data []byte, gas uint64) ([
 	return signed.Hash(), nil
 }
 
-// Receipt reports whether the transaction is mined and its status.
-func (e *Eth) Receipt(ctx context.Context, h [32]byte) (mined bool, status uint64, err error) {
+// Receipt reports whether the transaction is mined, its status and its block.
+func (e *Eth) Receipt(ctx context.Context, h [32]byte) (mined bool, status uint64, block uint64, err error) {
 	r, err := e.Client.TransactionReceipt(ctx, common.Hash(h))
 	if errors.Is(err, ethereum.NotFound) {
-		return false, 0, nil
+		return false, 0, 0, nil
 	}
 	if err != nil {
-		return false, 0, err
+		return false, 0, 0, err
 	}
-	return true, r.Status, nil
+	if r.BlockNumber == nil {
+		return false, 0, 0, errors.New("receipt states no block")
+	}
+	return true, r.Status, r.BlockNumber.Uint64(), nil
 }
 
 func (e *Eth) Finalized(ctx context.Context) (uint64, uint64, error) {
