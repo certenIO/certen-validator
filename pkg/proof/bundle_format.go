@@ -159,7 +159,8 @@ type MidnightExecutionProof struct {
 	EntryPoint string `json:"entry_point"`
 	// Account is the member's CERTEN account contract (32 bytes), whose execute this was.
 	Account string `json:"account"`
-	// Leaf is the member's transfer leaf (certen:mn:transfer:v1), recomputable from Transfer.
+	// Leaf is the member's transfer leaf (certen:mn:transfer:v1, or certen:mn:shielded:v1 for a shielded transfer),
+	// recomputable from Transfer.
 	Leaf     string           `json:"leaf"`
 	Transfer MidnightTransfer `json:"transfer"`
 	// Calls are every contract call the transaction made, each with the contract's serialized state after it: the
@@ -184,14 +185,16 @@ type MidnightTransfer struct {
 	OperationID   string `json:"operation_id"`
 	AuthorityBook string `json:"authority_book"`
 	AuthorityPage uint64 `json:"authority_page"`
-	// Color is the unshielded token type (all zero: NIGHT).
+	// Color is the token type: unshielded (all zero: NIGHT), or the shielded type of a shielded transfer.
 	Color  string `json:"color"`
 	Amount string `json:"amount"`
-	// RecipientKind is "user" or "contract".
-	RecipientKind string `json:"recipient_kind"`
-	Recipient     string `json:"recipient"`
-	NotBefore     uint64 `json:"not_before"`
-	NotAfter      uint64 `json:"not_after"`
+	// RecipientKind is "user", "contract" or "shielded". Recipient is the address, or a shielded recipient's coin
+	// public key, whose encryption public key is then RecipientEncryptionKey.
+	RecipientKind          string `json:"recipient_kind"`
+	Recipient              string `json:"recipient"`
+	RecipientEncryptionKey string `json:"recipient_encryption_key,omitempty"`
+	NotBefore              uint64 `json:"not_before"`
+	NotAfter               uint64 `json:"not_after"`
 }
 
 // MidnightCall is one contract call of the transaction and the contract's serialized state after it.

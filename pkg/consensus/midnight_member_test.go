@@ -150,19 +150,23 @@ func TestMidnightMemberAdmitsWhatTheBridgeWrites(t *testing.T) {
 		ADI     string `json:"adi"`
 		Account string `json:"account"`
 		Intents []struct {
-			Name      string            `json:"name"`
-			Recipient string            `json:"recipient"`
-			Token     string            `json:"token"`
-			Amount    string            `json:"amount"`
-			Blobs     []json.RawMessage `json:"blobs"`
+			Name       string `json:"name"`
+			TargetKind string `json:"targetKind"`
+			Recipient  string `json:"recipient"`
+			// RecipientEncryptionKey is a shielded recipient's (Phase B).
+			RecipientEncryptionKey string            `json:"recipientEncryptionKey"`
+			Token                  string            `json:"token"`
+			Amount                 string            `json:"amount"`
+			Blobs                  []json.RawMessage `json:"blobs"`
 		} `json:"intents"`
 	}
 	if err := json.Unmarshal(raw, &fx); err != nil {
 		t.Fatal(err)
 	}
-	if len(fx.Intents) != 2 {
+	if len(fx.Intents) != 3 {
 		t.Fatalf("%d intents", len(fx.Intents))
 	}
+	shielded := 0
 	for _, in := range fx.Intents {
 		if len(in.Blobs) != 4 {
 			t.Fatalf("%s: %d blobs", in.Name, len(in.Blobs))
@@ -191,8 +195,16 @@ func TestMidnightMemberAdmitsWhatTheBridgeWrites(t *testing.T) {
 			}
 		}
 		adiHash := crypto.Keccak256Hash([]byte(strings.ToLower(fx.ADI)))
-		if hex.EncodeToString(m.Account[:]) != fx.Account || m.Recipient.Contract || hex.EncodeToString(m.Recipient.Address[:]) != in.Recipient ||
-			m.Token != wantToken || m.Amount.String() != in.Amount || m.ADIHash != [32]byte(adiHash) ||
+		if in.TargetKind == midnight.TargetKindShielded {
+			shielded++
+			if m.Shielded == nil || hex.EncodeToString(m.Shielded.CoinKey[:]) != in.Recipient ||
+				hex.EncodeToString(m.Shielded.EncryptionKey[:]) != in.RecipientEncryptionKey || m.Recipient != (midnight.Recipient{}) {
+				t.Fatalf("%s: admitted as %s", in.Name, m)
+			}
+		} else if m.Shielded != nil || m.Recipient.Contract || hex.EncodeToString(m.Recipient.Address[:]) != in.Recipient {
+			t.Fatalf("%s: admitted as %s", in.Name, m)
+		}
+		if hex.EncodeToString(m.Account[:]) != fx.Account || m.Token != wantToken || m.Amount.String() != in.Amount || m.ADIHash != [32]byte(adiHash) ||
 			m.NotAfter != uint64(cc.Legs[0].Deadline) {
 			t.Fatalf("%s: admitted as %s", in.Name, m)
 		}
@@ -200,5 +212,8 @@ func TestMidnightMemberAdmitsWhatTheBridgeWrites(t *testing.T) {
 		if "0x"+hex.EncodeToString(m.OperationID[:]) != op {
 			t.Fatalf("%s: operation id", in.Name)
 		}
+	}
+	if shielded != 1 {
+		t.Fatalf("%d shielded intents, want 1", shielded)
 	}
 }

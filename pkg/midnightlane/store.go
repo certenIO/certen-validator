@@ -46,30 +46,32 @@ func key(intentID string, chainID int64) string {
 
 // persisted is an entry on disk. Every value is text, so the file reads without this package's types.
 type persisted struct {
-	IntentID      string          `json:"intent_id"`
-	ADIURL        string          `json:"adi_url"`
-	ChainID       int64           `json:"chain_id"`
-	LegID         string          `json:"leg_id"`
-	Account       string          `json:"account"`
-	ADIHash       string          `json:"adi_hash"`
-	OperationID   string          `json:"operation_id"`
-	RecipientKind string          `json:"recipient_kind"`
-	Recipient     string          `json:"recipient"`
-	Token         string          `json:"token"`
-	Amount        string          `json:"amount"`
-	NotBefore     uint64          `json:"not_before"`
-	NotAfter      uint64          `json:"not_after"`
-	CommitHeight  uint64          `json:"commit_height"`
-	Attestation   json.RawMessage `json:"attestation,omitempty"`
-	QueuedAt      time.Time       `json:"queued_at"`
-	TxHash        string          `json:"tx_hash,omitempty"`
-	SubmittedAt   time.Time       `json:"submitted_at,omitempty"`
-	Decided       string          `json:"decided,omitempty"`
-	Reason        string          `json:"reason,omitempty"`
-	DecidedAt     time.Time       `json:"decided_at,omitempty"`
-	SettledTx     string          `json:"settled_tx,omitempty"`
-	Attested      bool            `json:"attested,omitempty"`
-	PeerCycle     bool            `json:"peer_cycle,omitempty"`
+	IntentID      string `json:"intent_id"`
+	ADIURL        string `json:"adi_url"`
+	ChainID       int64  `json:"chain_id"`
+	LegID         string `json:"leg_id"`
+	Account       string `json:"account"`
+	ADIHash       string `json:"adi_hash"`
+	OperationID   string `json:"operation_id"`
+	RecipientKind string `json:"recipient_kind"` // user, contract or shielded
+	Recipient     string `json:"recipient"`      // a shielded recipient's coin key
+	// RecipientEncryptionKey is a shielded recipient's encryption key; empty for the other kinds.
+	RecipientEncryptionKey string          `json:"recipient_encryption_key,omitempty"`
+	Token                  string          `json:"token"`
+	Amount                 string          `json:"amount"`
+	NotBefore              uint64          `json:"not_before"`
+	NotAfter               uint64          `json:"not_after"`
+	CommitHeight           uint64          `json:"commit_height"`
+	Attestation            json.RawMessage `json:"attestation,omitempty"`
+	QueuedAt               time.Time       `json:"queued_at"`
+	TxHash                 string          `json:"tx_hash,omitempty"`
+	SubmittedAt            time.Time       `json:"submitted_at,omitempty"`
+	Decided                string          `json:"decided,omitempty"`
+	Reason                 string          `json:"reason,omitempty"`
+	DecidedAt              time.Time       `json:"decided_at,omitempty"`
+	SettledTx              string          `json:"settled_tx,omitempty"`
+	Attested               bool            `json:"attested,omitempty"`
+	PeerCycle              bool            `json:"peer_cycle,omitempty"`
 }
 
 // AttestationCodec converts the opaque Phase 7-9 snapshot to and from JSON (the wiring supplies the batch path's).
@@ -80,15 +82,19 @@ type AttestationCodec interface {
 
 func (e *entry) toDisk(codec AttestationCodec) (persisted, error) {
 	m := e.member
-	kind := midnight.TargetKindUser
-	if m.Recipient.Contract {
+	kind, recipient, encKey := midnight.TargetKindUser, m.Recipient.Address, ""
+	switch {
+	case m.Shielded != nil:
+		kind, recipient, encKey = midnight.TargetKindShielded, m.Shielded.CoinKey, hex.EncodeToString(m.Shielded.EncryptionKey[:])
+	case m.Recipient.Contract:
 		kind = midnight.TargetKindContract
 	}
 	p := persisted{
 		IntentID: m.IntentID, ADIURL: m.ADIURL, ChainID: m.ChainID, LegID: m.LegID,
 		Account: hex.EncodeToString(m.Account[:]), ADIHash: hex.EncodeToString(m.ADIHash[:]),
 		OperationID: hex.EncodeToString(m.OperationID[:]), RecipientKind: kind,
-		Recipient: hex.EncodeToString(m.Recipient.Address[:]), Token: hex.EncodeToString(m.Token[:]), Amount: m.Amount.String(),
+		Recipient: hex.EncodeToString(recipient[:]), RecipientEncryptionKey: encKey, Token: hex.EncodeToString(m.Token[:]),
+		Amount:    m.Amount.String(),
 		NotBefore: m.NotBefore, NotAfter: m.NotAfter, CommitHeight: e.commitHeight, QueuedAt: e.queuedAt,
 		TxHash: e.txHash, SubmittedAt: e.submittedAt, Decided: e.decided, Reason: e.reason, DecidedAt: e.decidedAt,
 		SettledTx: e.settledTx, Attested: e.attested, PeerCycle: e.peerCycle,
@@ -118,8 +124,19 @@ func fromDisk(p persisted, codec AttestationCodec) (*entry, error) {
 			return nil, fmt.Errorf("intent %s: %w", p.IntentID, err)
 		}
 	}
-	if m.Recipient, err = midnight.ParseRecipient(p.Recipient, p.RecipientKind); err != nil {
-		return nil, fmt.Errorf("intent %s: %w", p.IntentID, err)
+	if p.RecipientKind == midnight.TargetKindShielded {
+		r, err := midnight.ParseShieldedRecipient(p.Recipient, p.RecipientEncryptionKey)
+		if err != nil {
+			return nil, fmt.Errorf("intent %s: %w", p.IntentID, err)
+		}
+		m.Shielded = &r
+	} else {
+		if p.RecipientEncryptionKey != "" {
+			return nil, fmt.Errorf("intent %s: an encryption key for a %q recipient", p.IntentID, p.RecipientKind)
+		}
+		if m.Recipient, err = midnight.ParseRecipient(p.Recipient, p.RecipientKind); err != nil {
+			return nil, fmt.Errorf("intent %s: %w", p.IntentID, err)
+		}
 	}
 	amount, ok := new(big.Int).SetString(p.Amount, 10)
 	if !ok || amount.Sign() <= 0 || amount.BitLen() > 128 {

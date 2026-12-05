@@ -164,6 +164,37 @@ func (s *Submitter) Execute(ctx context.Context, t *Transfer, sigs [Slots]*mnjub
 	return &r, s.do(ctx, http.MethodPost, "/v1/accounts/"+hex.EncodeToString(t.Account[:])+"/execute", body, &r)
 }
 
+// ExecuteShielded relays one quorum-signed shielded transfer (t.Shielded set): the submitter pays the coin and encrypts
+// it to the recipient's encryption key, the one the leaf binds.
+func (s *Submitter) ExecuteShielded(ctx context.Context, t *Transfer, sigs [Slots]*mnjubjub.Signature) (*TxResult, error) {
+	st, err := t.Shield()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := st.Leaf(); err != nil {
+		return nil, err
+	}
+	body := map[string]any{
+		"transfer": map[string]string{
+			"operationId": hex.EncodeToString(t.OperationID[:]), "authorityBook": hex.EncodeToString(t.AuthorityBook[:]),
+			"authorityPage": strconv.FormatUint(t.AuthorityPage, 10), "color": hex.EncodeToString(t.Color[:]),
+			"amount": t.Amount.String(), "recipientCoinKey": hex.EncodeToString(st.Recipient.CoinKey[:]),
+			"recipientEncryptionKey": hex.EncodeToString(st.Recipient.EncryptionKey[:]),
+			"notBefore":              strconv.FormatUint(t.NotBefore, 10), "notAfter": strconv.FormatUint(t.NotAfter, 10),
+		},
+		"signatures": sigsWire(sigs),
+	}
+	var r TxResult
+	return &r, s.do(ctx, http.MethodPost, "/v1/accounts/"+hex.EncodeToString(t.Account[:])+"/execute-shielded", body, &r)
+}
+
+// DepositShielded funds an account with a shielded token from the submitter's own wallet (operations and tests).
+func (s *Submitter) DepositShielded(ctx context.Context, account, color [32]byte, amount uint64) (*TxResult, error) {
+	body := map[string]string{"color": hex.EncodeToString(color[:]), "amount": strconv.FormatUint(amount, 10)}
+	var r TxResult
+	return &r, s.do(ctx, http.MethodPost, "/v1/accounts/"+hex.EncodeToString(account[:])+"/deposit-shielded", body, &r)
+}
+
 // Rotate moves one account to the next set the current quorum signed (Rotation.Digest).
 func (s *Submitter) Rotate(ctx context.Context, account [32]byte, next ValidatorSet, sigs [Slots]*mnjubjub.Signature) (*TxResult, error) {
 	body := setWire(next)

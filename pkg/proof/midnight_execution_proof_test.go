@@ -30,11 +30,13 @@ type midnightVector struct {
 		Amount        string `json:"amount"`
 		RecipientKind string `json:"recipientKind"`
 		Recipient     string `json:"recipient"`
-		NotBefore     string `json:"notBefore"`
-		NotAfter      string `json:"notAfter"`
-		Leaf          string `json:"leaf"`
-		StateAfter    string `json:"stateAfter"`
-		Observation   struct {
+		// RecipientEncryptionKey is a shielded recipient's (testdata/midnight-component5-shielded.json).
+		RecipientEncryptionKey string `json:"recipientEncryptionKey"`
+		NotBefore              string `json:"notBefore"`
+		NotAfter               string `json:"notAfter"`
+		Leaf                   string `json:"leaf"`
+		StateAfter             string `json:"stateAfter"`
+		Observation            struct {
 			TxHash          string `json:"txHash"`
 			Height          uint64 `json:"height"`
 			BlockHash       string `json:"blockHash"`
@@ -57,7 +59,12 @@ type midnightVector struct {
 
 func loadMidnightVector(t *testing.T) *midnightVector {
 	t.Helper()
-	raw, err := os.ReadFile("testdata/midnight-component5.json")
+	return loadMidnightVectorFile(t, "testdata/midnight-component5.json")
+}
+
+func loadMidnightVectorFile(t *testing.T, name string) *midnightVector {
+	t.Helper()
+	raw, err := os.ReadFile(name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,14 +101,19 @@ func vectorTransfer(t *testing.T, v *midnightVector, i int) (*midnight.Transfer,
 	t.Helper()
 	e := v.Executes[i]
 	amount, _ := new(big.Int).SetString(e.Amount, 10)
-	to, err := midnight.ParseRecipient(e.Recipient, e.RecipientKind)
-	if err != nil {
-		t.Fatal(err)
-	}
 	tr := &midnight.Transfer{
 		ChainID: mustU64(t, v.ChainID), Account: mustH32(t, v.Account), ADIHash: mustH32(t, v.ADIHash),
 		OperationID: mustH32(t, e.OperationID), AuthorityBook: mustH32(t, v.GoverningBook), AuthorityPage: mustU64(t, e.AuthorityPage),
-		Color: mustH32(t, e.Color), Amount: amount, Recipient: to, NotBefore: mustU64(t, e.NotBefore), NotAfter: mustU64(t, e.NotAfter),
+		Color: mustH32(t, e.Color), Amount: amount, NotBefore: mustU64(t, e.NotBefore), NotAfter: mustU64(t, e.NotAfter),
+	}
+	if e.RecipientKind == midnight.TargetKindShielded {
+		tr.Shielded = &midnight.ShieldedRecipient{CoinKey: mustH32(t, e.Recipient), EncryptionKey: mustH32(t, e.RecipientEncryptionKey)}
+	} else {
+		to, err := midnight.ParseRecipient(e.Recipient, e.RecipientKind)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tr.Recipient = to
 	}
 	leaf, err := tr.Leaf()
 	if err != nil {
@@ -309,7 +321,10 @@ func TestMidnightExecutionProofRefusals(t *testing.T) {
 			p.Transfer.Account = p.Account
 		}, "account"},
 		{"non-canonical amount", func(p *MidnightExecutionProof) { p.Transfer.Amount = "+1250000" }, "amount"},
-		{"unknown recipient kind", func(p *MidnightExecutionProof) { p.Transfer.RecipientKind = "shielded" }, "recipient_kind"},
+		{"unknown recipient kind", func(p *MidnightExecutionProof) { p.Transfer.RecipientKind = "wallet" }, "recipient_kind"},
+		{"an encryption key on a user recipient", func(p *MidnightExecutionProof) {
+			p.Transfer.RecipientEncryptionKey = strings.Repeat("78", 32)
+		}, "encryption"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

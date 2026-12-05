@@ -24,6 +24,10 @@ type accountVectors struct {
 		RecipientIsContract                                                                 bool
 		Recipient, NotBefore, NotAfter, Leaf, Message                                       string
 	}
+	Shielded []struct {
+		ChainID, Account, ADIHash, OperationID, AuthorityBook, AuthorityPage, Color, Amount string
+		RecipientCoinKey, RecipientEncryptionKey, NotBefore, NotAfter, Leaf, Message        string
+	}
 	Rotations []struct {
 		ChainID, Epoch string
 		Validators     []struct{ X, Y string }

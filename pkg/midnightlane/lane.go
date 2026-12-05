@@ -243,6 +243,13 @@ func (l *Lane) evaluate(ctx context.Context, m *consensus.MidnightMember) (*view
 	if err != nil {
 		return nil, err
 	}
+	v.judgeState(state, m, l.cfg.Roster)
+	return v, nil
+}
+
+// judgeState decides the member against the account's state at the view's finalized head (nil: no contract there): it
+// sets the account and whether the leaf is consumed, or why the member must wait, or why it can never settle.
+func (v *view) judgeState(state []byte, m *consensus.MidnightMember, roster *Roster) {
 	expired := uint64(v.head.TimeMillis/1000) >= m.NotAfter
 	if state == nil {
 		if expired {
@@ -250,35 +257,49 @@ func (l *Lane) evaluate(ctx context.Context, m *consensus.MidnightMember) (*view
 		} else {
 			v.wait = fmt.Sprintf("no contract at the account address %x yet", m.Account[:8])
 		}
-		return v, nil
+		return
 	}
 	cs, acct, err := CheckGenuine(state)
 	if err != nil {
 		v.failure = err.Error()
-		return v, nil
+		return
 	}
-	if err := CheckForMember(acct, m.ChainID, m.ADIHash, t.AuthorityBook); err != nil {
+	if err := CheckForMember(acct, m.ChainID, m.ADIHash, v.transfer.AuthorityBook); err != nil {
 		v.failure = err.Error()
-		return v, nil
+		return
 	}
-	v.account, v.consumed = acct, acct.Consumed(leaf)
+	v.account, v.consumed = acct, acct.Consumed(v.leaf)
 	switch {
 	case v.consumed:
+	case m.Shielded != nil && acct.Version < 2:
+		// Only a version 2 account has executeShielded; a version 1 account never gains it (it is immutable).
+		v.failure = fmt.Sprintf("the account at %x is version %d, which cannot pay a shielded transfer", m.Account[:8], acct.Version)
 	case expired:
 		v.failure = fmt.Sprintf("its deadline %d passed (Midnight finalized block %d at %d) with its leaf unconsumed",
 			m.NotAfter, v.head.Height, v.head.TimeMillis/1000)
 	case uint64(v.head.TimeMillis/1000) < m.NotBefore:
 		v.wait = "Midnight's finalized time has not reached the member's commit time"
 	default:
-		if err := l.cfg.Roster.SameSet(SetOf(acct)); err != nil {
+		if err := roster.SameSet(SetOf(acct)); err != nil {
 			v.wait = err.Error() + " (it awaits a rotation)"
-		} else if held := UnshieldedBalance(cs, m.Token); held.Cmp(m.Amount) < 0 {
+		} else if held := Holding(cs, acct, m); held.Cmp(m.Amount) < 0 {
 			// The account's execute would fail on the chain (and cost the submitter's DUST); it may still be funded
 			// before the deadline, so the member waits rather than fails.
 			v.wait = fmt.Sprintf("the account holds %s of token %x, the transfer needs %s", held, m.Token[:4], m.Amount)
 		}
 	}
-	return v, nil
+}
+
+// Holding is what the account holds of the member's token in the form the member pays it: its unshielded balance, or
+// for a shielded member the value of the shielded coin of that type it holds (0 when none).
+func Holding(cs *mnstate.ContractState, acct *mnstate.Account, m *consensus.MidnightMember) *big.Int {
+	if m.Shielded == nil {
+		return UnshieldedBalance(cs, m.Token)
+	}
+	if c, ok := acct.ShieldedCoin(m.Token); ok {
+		return c.Value
+	}
+	return new(big.Int)
 }
 
 // UnshieldedBalance is what the contract holds of an unshielded token (0 when none).
@@ -390,7 +411,7 @@ func (l *Lane) step(ctx context.Context, e *entry) error {
 	case v.consumed:
 		if settledTx == "" {
 			n, _ := l.network(m.ChainID)
-			tx, err := l.consumer(ctx, n, m.Account, v.leaf, v.head.Height)
+			tx, err := l.consumer(ctx, n, m.Account, v.leaf, v.transfer.EntryPoint(), v.head.Height)
 			if err != nil {
 				return fmt.Errorf("its leaf is consumed; finding the transaction that consumed it: %w", err)
 			}
@@ -443,10 +464,15 @@ func (l *Lane) lead(ctx context.Context, e *entry, v *view) error {
 	if power < l.cfg.Roster.Threshold {
 		return fmt.Errorf("signatures of power %d collected, the threshold is %d", power, l.cfg.Roster.Threshold)
 	}
-	res, err := n.Submitter.Execute(ctx, v.transfer, sigs)
+	var res *midnight.TxResult
+	if v.transfer.Shielded != nil {
+		res, err = n.Submitter.ExecuteShielded(ctx, v.transfer, sigs)
+	} else {
+		res, err = n.Submitter.Execute(ctx, v.transfer, sigs)
+	}
 	var refused *midnight.ErrRefused
 	if errors.As(err, &refused) {
-		return fmt.Errorf("the account refused the execute as built: %s", refused.Reason)
+		return fmt.Errorf("the account refused the %s as built: %s", v.transfer.EntryPoint(), refused.Reason)
 	}
 	if err != nil {
 		return err
@@ -454,8 +480,8 @@ func (l *Lane) lead(ctx context.Context, e *entry, v *view) error {
 	if err := l.update(e, func(e *entry) { e.txHash, e.submittedAt = res.TxHash, l.now().UTC() }); err != nil {
 		return err
 	}
-	l.cfg.Logf("🌘 [MIDNIGHT] %s: execute %s submitted (power %d of %d), block %d per the submitter; observing",
-		m, res.TxHash, power, l.cfg.Roster.Threshold, res.BlockHeight)
+	l.cfg.Logf("🌘 [MIDNIGHT] %s: %s %s submitted (power %d of %d), block %d per the submitter; observing",
+		m, v.transfer.EntryPoint(), res.TxHash, power, l.cfg.Roster.Threshold, res.BlockHeight)
 	return nil
 }
 
@@ -493,10 +519,10 @@ func (l *Lane) attestIfTurn(ctx context.Context, e *entry) error {
 	return nil
 }
 
-// consumer finds the transaction whose execute consumed leaf on account, at or before finalized block head: the
-// first block whose state has it consumed (binary search), then, in that block's order, the first call on the account
-// that left it consumed.
-func (l *Lane) consumer(ctx context.Context, n *Network, account, leaf [32]byte, head uint64) (string, error) {
+// consumer finds the transaction whose call of entry (execute, or executeShielded for a shielded leaf) consumed leaf on
+// account, at or before finalized block head: the first block whose state has it consumed (binary search), then, in
+// that block's order, the first call on the account that left it consumed.
+func (l *Lane) consumer(ctx context.Context, n *Network, account, leaf [32]byte, entry string, head uint64) (string, error) {
 	consumedAt := func(h uint64) (bool, error) {
 		st, _, err := n.Observer.ContractStateAt(ctx, account, h)
 		if err != nil || st == nil {
@@ -524,7 +550,7 @@ func (l *Lane) consumer(ctx context.Context, n *Network, account, leaf [32]byte,
 			lo = mid
 		}
 	}
-	tx, found, err := consumerInBlock(ctx, n.Observer, account, leaf, hi)
+	tx, found, err := consumerInBlock(ctx, n.Observer, account, leaf, entry, hi)
 	if err != nil {
 		return "", err
 	}
@@ -534,9 +560,9 @@ func (l *Lane) consumer(ctx context.Context, n *Network, account, leaf [32]byte,
 	return tx, nil
 }
 
-// consumerInBlock is the transaction of block h whose call on account consumed leaf: not consumed before the block,
-// and the first call on the account, in block order, whose state has it consumed.
-func consumerInBlock(ctx context.Context, o *midnight.Observer, account, leaf [32]byte, h uint64) (string, bool, error) {
+// consumerInBlock is the transaction of block h whose call of entry on account consumed leaf: not consumed before the
+// block, and the first call on the account, in block order, whose state has it consumed.
+func consumerInBlock(ctx context.Context, o *midnight.Observer, account, leaf [32]byte, entry string, h uint64) (string, bool, error) {
 	if h == 0 {
 		return "", false, nil
 	}
@@ -566,8 +592,8 @@ func consumerInBlock(ctx context.Context, o *midnight.Observer, account, leaf [3
 			return "", false, err
 		}
 		if a.Consumed(leaf) {
-			if c.EntryPoint != "execute" {
-				return "", false, fmt.Errorf("the leaf was consumed by a call of %q, not execute", c.EntryPoint)
+			if c.EntryPoint != entry {
+				return "", false, fmt.Errorf("the leaf was consumed by a call of %q, not %s", c.EntryPoint, entry)
 			}
 			return c.TxHash, true, nil
 		}
@@ -608,6 +634,8 @@ func sameMember(signed, own *consensus.MidnightMember) error {
 		return errors.New("the signed intent's operation is not the queued member's")
 	case signed.Recipient != own.Recipient || signed.Token != own.Token || signed.Amount.Cmp(own.Amount) != 0:
 		return errors.New("the signed intent's transfer is not the queued member's")
+	case (signed.Shielded == nil) != (own.Shielded == nil) || (signed.Shielded != nil && *signed.Shielded != *own.Shielded):
+		return errors.New("the signed intent's shielded recipient is not the queued member's")
 	case signed.NotAfter != own.NotAfter:
 		return errors.New("the signed intent's deadline is not the queued member's")
 	}
@@ -642,9 +670,10 @@ func (l *Lane) VerifySettlement(ctx context.Context, signed *consensus.CertenInt
 	if obs.Status != "SUCCESS" {
 		return nil, fmt.Errorf("transaction %s did not succeed (%s)", obs.TxHash, obs.Status)
 	}
+	entry := t.EntryPoint()
 	var state []byte
 	for _, c := range obs.Calls {
-		if c.Address == own.Account && c.EntryPoint == "execute" {
+		if c.Address == own.Account && c.EntryPoint == entry {
 			if a, derr := mnstate.DecodeAccount(c.State); derr == nil && a.Consumed(leaf) {
 				state = c.State
 				break
@@ -652,7 +681,7 @@ func (l *Lane) VerifySettlement(ctx context.Context, signed *consensus.CertenInt
 		}
 	}
 	if state == nil {
-		return nil, fmt.Errorf("transaction %s made no execute on account %x that consumed the member's leaf %x", obs.TxHash, own.Account[:8], leaf[:8])
+		return nil, fmt.Errorf("transaction %s made no %s on account %x that consumed the member's leaf %x", obs.TxHash, entry, own.Account[:8], leaf[:8])
 	}
 	if _, acct, err := CheckGenuine(state); err != nil {
 		return nil, err
@@ -664,14 +693,17 @@ func (l *Lane) VerifySettlement(ctx context.Context, signed *consensus.CertenInt
 	if err != nil {
 		return nil, err
 	}
-	tx, found, err := consumerInBlock(ctx, n.Observer, own.Account, leaf, obs.Height)
+	tx, found, err := consumerInBlock(ctx, n.Observer, own.Account, leaf, entry, obs.Height)
 	if err != nil {
 		return nil, err
 	}
 	if !found || !strings.EqualFold(tx, obs.TxHash) {
 		return nil, fmt.Errorf("transaction %s is not the one that consumed the member's leaf", obs.TxHash)
 	}
-	if !own.Recipient.Contract {
+	// An unshielded user is paid by an output the chain shows. A shielded payment shows no owner or value: what proves it
+	// is the leaf, consumed only by the pinned executeShielded circuit, which pays exactly its token and amount to its
+	// coin key in the same transaction.
+	if own.Shielded == nil && !own.Recipient.Contract {
 		paid := false
 		for _, o := range obs.Outputs {
 			if o.Owner == own.Recipient.Address && o.Token == own.Token && o.Value.Cmp(own.Amount) == 0 {

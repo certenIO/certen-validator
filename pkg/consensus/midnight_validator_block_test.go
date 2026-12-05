@@ -14,7 +14,7 @@ import (
 	"github.com/certen/independant-validator/pkg/ledger"
 )
 
-// bridgeMidnightIntents are the intents the api-bridge wrote for two Midnight transfers (testdata/bridge-midnight-intents.json),
+// bridgeMidnightIntents are the intents the api-bridge wrote for three Midnight transfers (one shielded) (testdata/bridge-midnight-intents.json),
 // with the account each names.
 func bridgeMidnightIntents(t *testing.T) (account string, intents []*CertenIntent) {
 	t.Helper()

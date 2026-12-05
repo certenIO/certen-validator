@@ -49,6 +49,7 @@ type vector struct {
 			Amount string `json:"amount"`
 		} `json:"balance"`
 		Account *struct {
+			Version       int    `json:"version"`
 			ChainID       string `json:"chainId"`
 			ADIHash       string `json:"adiHash"`
 			GoverningBook string `json:"governingBook"`
@@ -57,10 +58,16 @@ type vector struct {
 				X string `json:"x"`
 				Y string `json:"y"`
 			} `json:"validators"`
-			Powers     []string `json:"powers"`
-			Threshold  string   `json:"threshold"`
-			Consumed   []string `json:"consumed"`
-			NonMembers []string `json:"nonMembers"`
+			Powers        []string `json:"powers"`
+			Threshold     string   `json:"threshold"`
+			Consumed      []string `json:"consumed"`
+			NonMembers    []string `json:"nonMembers"`
+			ShieldedCoins []struct {
+				Color   string `json:"color"`
+				Nonce   string `json:"nonce"`
+				Value   string `json:"value"`
+				MTIndex string `json:"mtIndex"`
+			} `json:"shieldedCoins"`
 		} `json:"account"`
 	} `json:"expect"`
 }
@@ -356,6 +363,22 @@ func checkAccount(t *testing.T, b []byte, v vector) {
 	a, err := DecodeAccount(b)
 	if err != nil {
 		t.Fatalf("DecodeAccount: %v", err)
+	}
+	if a.Version != w.Version {
+		t.Fatalf("version %d, runtime %d", a.Version, w.Version)
+	}
+	coins := a.ShieldedCoins()
+	if len(coins) != len(w.ShieldedCoins) {
+		t.Fatalf("%d shielded coins, runtime %d", len(coins), len(w.ShieldedCoins))
+	}
+	for i, wc := range w.ShieldedCoins {
+		c := coins[i]
+		if hex.EncodeToString(c.Color[:]) != wc.Color || hex.EncodeToString(c.Nonce[:]) != wc.Nonce || c.Value.String() != wc.Value || strconv.FormatUint(c.MTIndex, 10) != wc.MTIndex {
+			t.Fatalf("shielded coin %d: %x %x %s %d, runtime %+v", i, c.Color, c.Nonce, c.Value, c.MTIndex, wc)
+		}
+		if got, ok := a.ShieldedCoin(c.Color); !ok || got.Value.Cmp(c.Value) != 0 {
+			t.Fatalf("ShieldedCoin(%x) disagrees with ShieldedCoins", c.Color)
+		}
 	}
 	if strconv.FormatUint(a.ChainID, 10) != w.ChainID {
 		t.Fatalf("chainId %d, runtime %s", a.ChainID, w.ChainID)
