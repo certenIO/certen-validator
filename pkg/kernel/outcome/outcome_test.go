@@ -226,3 +226,27 @@ func TestRepositoryWritesFollowTheMigrationConstraints(t *testing.T) {
 		t.Fatal("terminal legs must never be rewritten")
 	}
 }
+
+// countingChain records whether the settlement logs were asked for.
+type countingChain struct {
+	*fakeChain
+	logQueries int
+}
+
+func (c *countingChain) SettledLogs(ctx context.Context, k [20]byte, kind uint8, h [32]byte, b uint64) ([]SettledLog, error) {
+	c.logQueries++
+	return c.fakeChain.SettledLogs(ctx, k, kind, h, b)
+}
+
+func TestAnUnusedLegAsksForNoLogs(t *testing.T) {
+	c := &countingChain{fakeChain: chainAt(1500)}
+	got, err := Evaluate(context.Background(), c, openLeg())
+	if err != nil || got.State != Settling || c.logQueries != 0 {
+		t.Fatalf("%+v %v, %d log queries", got, err, c.logQueries)
+	}
+	c.used[tx] = true
+	c.logs = []SettledLog{{EVMTx: [32]byte{9}, Block: 49, Leaf: leaf}}
+	if got, err = Evaluate(context.Background(), c, openLeg()); err != nil || got.State != Settled || c.logQueries != 1 {
+		t.Fatalf("%+v %v, %d log queries", got, err, c.logQueries)
+	}
+}
