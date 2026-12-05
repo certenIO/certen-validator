@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
@@ -241,4 +242,13 @@ func bitsOf(w []byte, n int) []int {
 		}
 	}
 	return out
+}
+
+func TestRelayBackoffDoublesToTenMinutes(t *testing.T) {
+	want := []time.Duration{30 * time.Second, time.Minute, 2 * time.Minute, 4 * time.Minute, 8 * time.Minute, 10 * time.Minute, 10 * time.Minute}
+	for i, w := range want {
+		if got := relayBackoff(i + 1); got != w {
+			t.Fatalf("failure %d: %v, want %v", i+1, got, w)
+		}
+	}
 }

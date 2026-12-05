@@ -81,6 +81,27 @@ type legWork struct {
 	rec         outcome.LegRecord
 	certifiedAt time.Time
 	inFlight    [32]byte // the EVM tx of the attempt not yet mined
+	// After a relay that did not send (estimate reverted, send failed, node did not answer), the next relay waits
+	// until relayAfter: 30 s, doubling per failure up to 10 min. The outcome is still read every tick.
+	relayFailures int
+	relayAfter    time.Time
+}
+
+// relayBackoff is the wait after the n-th consecutive relay failure.
+func relayBackoff(n int) time.Duration {
+	d := 30 * time.Second
+	for i := 1; i < n && d < 10*time.Minute; i++ {
+		d *= 2
+	}
+	if d > 10*time.Minute {
+		d = 10 * time.Minute
+	}
+	return d
+}
+
+func (w *legWork) relayFailed(now time.Time) {
+	w.relayFailures++
+	w.relayAfter = now.Add(relayBackoff(w.relayFailures))
 }
 
 // New builds a service.
@@ -327,6 +348,9 @@ func (s *Service) step(ctx context.Context, k attest.LegKey, w *legWork) error {
 	if w.rec.State != outcome.Certifying || s.cfg.Signer == nil {
 		return nil
 	}
+	if time.Now().Before(w.relayAfter) {
+		return nil
+	}
 	if !relay.ShouldRelay(s.cfg.Roster, s.cfg.Me, w.leg.Chain.ChainID, k.TxHash, w.certifiedAt, time.Now(),
 		time.Duration(s.cfg.Set.RelayGrace)*time.Second) {
 		return nil
@@ -343,7 +367,13 @@ func (s *Service) step(ctx context.Context, k attest.LegKey, w *legWork) error {
 	if err != nil {
 		return err
 	}
-	res := relay.Relay(ctx, ch, w.leg.Leg.Kernel, data, floor)
+	res := relay.RelayInWindow(ctx, ch, w.leg.Leg.Kernel, data, floor,
+		relay.Window{NotBefore: w.leg.Leg.NotBefore, NotAfter: w.leg.Leg.NotAfter, Now: time.Now()})
+	if !res.Sent {
+		w.relayFailed(time.Now())
+	} else {
+		w.relayFailures, w.relayAfter = 0, time.Time{}
+	}
 	if res.Outcome == "" {
 		return res.Err
 	}
