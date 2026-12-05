@@ -84,7 +84,10 @@ type chain struct {
 	mined       bool
 	status      uint64
 	logLeaf     *[32]byte
+	used        bool // used by a transaction whose log is not final yet
 	epoch       [32]byte
+	finErr      error
+	finCalls    int
 }
 
 func (c *chain) EstimateGas(context.Context, [20]byte, []byte) (uint64, error) {
@@ -96,12 +99,15 @@ func (c *chain) Send(_ context.Context, _ [20]byte, data []byte, _ uint64) ([32]
 	c.data = data
 	return [32]byte{0xe1}, nil
 }
-func (c *chain) Receipt(context.Context, [32]byte) (bool, uint64, error) {
-	return c.mined, c.status, nil
+func (c *chain) Receipt(context.Context, [32]byte) (bool, uint64, uint64, error) {
+	return c.mined, c.status, 98, nil
 }
-func (c *chain) Finalized(context.Context) (uint64, uint64, error) { return 100, 1500, nil }
+func (c *chain) Finalized(context.Context) (uint64, uint64, error) {
+	c.finCalls++
+	return 100, 1500, c.finErr
+}
 func (c *chain) IsUsed(context.Context, [20]byte, uint8, [32]byte, uint64) (bool, error) {
-	return c.logLeaf != nil, nil
+	return c.used || c.logLeaf != nil, nil
 }
 func (c *chain) Epoch(context.Context, [20]byte, uint64) ([32]byte, error) { return c.epoch, nil }
 func (c *chain) SettledLogs(context.Context, [20]byte, uint8, [32]byte, uint64) ([]outcome.SettledLog, error) {
@@ -288,5 +294,108 @@ func TestALegTerminalInStorageIsNotWorkedAgain(t *testing.T) {
 	}
 	if got := store.summaries[len(store.summaries)-1]; got != "failed" {
 		t.Fatalf("summary %q", got)
+	}
+}
+
+// relayingService is a service that relays the fixture's leg on ch (no roster: it relays at once), with every
+// partial already aggregated.
+func relayingService(t *testing.T, store *memStore, ch *chain) (*Service, *intents.Certified) {
+	t.Helper()
+	set, signers, cert, entry := fixture(t)
+	svc, err := New(Config{Set: set, Observer: &certifier{c: cert}, Signer: signers[0], Store: store,
+		Chains: map[string]Chain{v1settest.ChainID: ch}, Logger: log.New(io.Discard, "", 0)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.OnEntries([]intents.Entry{entry})
+	svc.drain(context.Background())
+	for i := 1; i < 4; i++ {
+		p, _ := signers[i].SignLeg(cert.TxHash, cert.Legs[0])
+		_ = svc.agg.Add(*p)
+	}
+	return svc, cert
+}
+
+// After a restart (or on another validator), discovery observes a transaction whose leg is stored as settling on a
+// relayed transaction: the fresh observation (certifying) is not written over it, the summary stays settling, and
+// the leg is worked on to its settlement.
+func TestASettlingLegInStorageIsNotWrittenBackToCertifying(t *testing.T) {
+	set, signers, cert, entry := fixture(t)
+	store := &memStore{stored: map[int]outcome.LegRecord{0: {TxHash: cert.TxHash, Index: 0, State: outcome.Settling}}}
+	ch := &chain{epoch: [32]byte{5}}
+	svc, _ := New(Config{Set: set, Observer: &certifier{c: cert}, Signer: signers[0], Store: store,
+		Chains: map[string]Chain{v1settest.ChainID: ch}, Logger: log.New(io.Discard, "", 0)})
+	svc.OnEntries([]intents.Entry{entry})
+	ctx := context.Background()
+	svc.drain(ctx)
+	if len(store.states) != 0 {
+		t.Fatalf("written %v over a settling leg", store.states)
+	}
+	if got := store.summaries[len(store.summaries)-1]; got != "settling" {
+		t.Fatalf("summary %q", got)
+	}
+	if svc.OpenLegCount() != 1 {
+		t.Fatalf("open legs %d", svc.OpenLegCount())
+	}
+	leaf := cert.Legs[0].Leaf
+	ch.logLeaf = &leaf
+	svc.tick(ctx)
+	if strings.Join(store.states, ",") != "settled" || svc.OpenLegCount() != 0 {
+		t.Fatalf("states %v open %d", store.states, svc.OpenLegCount())
+	}
+}
+
+// This node's attempt reverts because another relayer's transaction used the leg first: the leg stays settling on
+// that transaction (it is not written back to certifying) and is not relayed again.
+func TestARevertBehindAnotherRelayersLandingKeepsTheLegSettling(t *testing.T) {
+	store := &memStore{}
+	ch := &chain{epoch: [32]byte{5}}
+	svc, _ := relayingService(t, store, ch)
+	ctx := context.Background()
+	svc.tick(ctx)
+	if ch.sent != 1 {
+		t.Fatalf("sent %d", ch.sent)
+	}
+	ch.mined, ch.status, ch.used = true, 0, true
+	svc.tick(ctx)
+	svc.tick(ctx)
+	if strings.Join(store.states, ",") != "certifying,settling" {
+		t.Fatalf("states %v", store.states)
+	}
+	if strings.Join(store.attempts, ",") != "sent,attempt_reverted" || ch.sent != 1 {
+		t.Fatalf("attempts %v sent %d", store.attempts, ch.sent)
+	}
+}
+
+// This node's attempt reverts and the leg is unused: the revert is provisional and the leg is certifying again.
+func TestARevertWithTheLegUnusedReturnsItToCertifying(t *testing.T) {
+	store := &memStore{}
+	ch := &chain{epoch: [32]byte{5}}
+	svc, _ := relayingService(t, store, ch)
+	ctx := context.Background()
+	svc.tick(ctx)
+	ch.mined, ch.status = true, 0
+	svc.tick(ctx)
+	if strings.Join(store.states, ",") != "certifying,settling,certifying" {
+		t.Fatalf("states %v", store.states)
+	}
+}
+
+// A chain read that fails (a provider's rate limit) is not repeated on the next tick: reads back off.
+func TestAFailedChainReadBacksOff(t *testing.T) {
+	store := &memStore{}
+	ch := &chain{epoch: [32]byte{5}, finErr: errors.New("429 Too Many Requests")}
+	svc, _ := relayingService(t, store, ch)
+	ctx := context.Background()
+	svc.tick(ctx)
+	svc.tick(ctx)
+	if ch.finCalls != 1 || ch.sent != 0 {
+		t.Fatalf("finalized read %d times, sent %d", ch.finCalls, ch.sent)
+	}
+	want := []time.Duration{15 * time.Second, 30 * time.Second, time.Minute, 2 * time.Minute, 2 * time.Minute}
+	for i, w := range want {
+		if got := readBackoff(i + 1); got != w {
+			t.Fatalf("failure %d: %v, want %v", i+1, got, w)
+		}
 	}
 }

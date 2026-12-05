@@ -26,7 +26,8 @@ import (
 type Chain interface {
 	relay.EVM
 	outcome.ChainView
-	Receipt(ctx context.Context, h [32]byte) (mined bool, status uint64, err error)
+	// Receipt reports whether the transaction is mined, its status and the block it is in.
+	Receipt(ctx context.Context, h [32]byte) (mined bool, status uint64, block uint64, err error)
 }
 
 // Store persists legs, attempts and summaries (outcome.Repository is one). Nil keeps state in memory only.
@@ -83,27 +84,44 @@ type legWork struct {
 	rec         outcome.LegRecord
 	certifiedAt time.Time
 	inFlight    [32]byte // the EVM tx of the attempt not yet mined
+	// landed: a transaction that uses this leg is mined (this node's, or another relayer's that made this node's
+	// revert); the leg only waits for its log to be final and is not relayed again.
+	landed bool
 	// After a relay that did not send (estimate reverted, send failed, node did not answer), the next relay waits
 	// until relayAfter: 30 s, doubling per failure up to 10 min. The outcome is still read every tick.
 	relayFailures int
 	relayAfter    time.Time
+	// After a chain read that failed (a rate limit, a node that did not answer), the next read waits until
+	// readAfter: 15 s, doubling per failure up to 2 min, so a limited provider is not asked again every tick.
+	readFailures int
+	readAfter    time.Time
 }
 
-// relayBackoff is the wait after the n-th consecutive relay failure.
-func relayBackoff(n int) time.Duration {
-	d := 30 * time.Second
-	for i := 1; i < n && d < 10*time.Minute; i++ {
+func backoff(n int, first, max time.Duration) time.Duration {
+	d := first
+	for i := 1; i < n && d < max; i++ {
 		d *= 2
 	}
-	if d > 10*time.Minute {
-		d = 10 * time.Minute
+	if d > max {
+		d = max
 	}
 	return d
 }
 
+// relayBackoff is the wait after the n-th consecutive relay failure.
+func relayBackoff(n int) time.Duration { return backoff(n, 30*time.Second, 10*time.Minute) }
+
+// readBackoff is the wait after the n-th consecutive failed chain read.
+func readBackoff(n int) time.Duration { return backoff(n, 15*time.Second, 2*time.Minute) }
+
 func (w *legWork) relayFailed(now time.Time) {
 	w.relayFailures++
 	w.relayAfter = now.Add(relayBackoff(w.relayFailures))
+}
+
+func (w *legWork) readFailed(now time.Time) {
+	w.readFailures++
+	w.readAfter = now.Add(readBackoff(w.readFailures))
 }
 
 // New builds a service.
@@ -231,25 +249,30 @@ func (s *Service) certify(ctx context.Context, c intents.Candidate) error {
 		s.cfg.Logger.Printf("[KERNEL] %x: no leg for a chain this validator serves (%d ignored)", c.TxHash[:8], cert.Ignored)
 		return nil
 	}
-	for _, r := range recs {
-		if err := s.save(ctx, r); err != nil {
-			return err
-		}
-	}
-	// A leg already terminal in storage (settled, expired or refused before a restart: discovery replays the
-	// account's entries) keeps that state; it is never worked, signed for or relayed again, so the stored statement
-	// stays the truth.
+	// What is stored is read first: discovery replays the account's entries after a restart, and every validator
+	// observes the same transaction, so a leg may already be stored. A stored leg past certifying (settling on a
+	// relayed transaction, or settled, expired or refused) keeps that state and is not written again: the fresh
+	// observation says certifying, and writing it would undo a later statement. A terminal leg is never worked,
+	// signed for or relayed again; a settling one is worked on to its outcome.
+	stored := map[int]outcome.LegRecord{}
 	if s.cfg.Store != nil {
-		stored, err := s.cfg.Store.LegsOf(ctx, c.TxHash)
+		st, err := s.cfg.Store.LegsOf(ctx, c.TxHash)
 		if err != nil {
 			return err
 		}
-		for _, st := range stored {
-			for i := range recs {
-				if recs[i].Index == st.Index && !outcome.IsOpen(st.State) {
-					recs[i].State, recs[i].Reason = st.State, st.Reason
-				}
+		for _, l := range st {
+			stored[l.Index] = l
+		}
+	}
+	for i := range recs {
+		if st, ok := stored[recs[i].Index]; ok && (st.State != outcome.Certifying || st.State == recs[i].State) {
+			if st.State != outcome.Certifying {
+				recs[i].State, recs[i].Reason = st.State, st.Reason
 			}
+			continue
+		}
+		if err := s.save(ctx, recs[i]); err != nil {
+			return err
 		}
 	}
 	s.mu.Lock()
@@ -267,7 +290,7 @@ func (s *Service) certify(ctx context.Context, c intents.Candidate) error {
 		return nil
 	}
 	for i, l := range cert.Legs {
-		if l.State != intents.StateCertifying || recs[i].State != outcome.Certifying {
+		if l.State != intents.StateCertifying || !outcome.IsOpen(recs[i].State) {
 			continue
 		}
 		k := attest.LegKey{TxHash: c.TxHash, LegIndex: l.Index}
@@ -337,15 +360,20 @@ func (s *Service) step(ctx context.Context, k attest.LegKey, w *legWork) error {
 	if !ok {
 		return nil // certified and attested on request; this validator does not read or relay this chain
 	}
+	if time.Now().Before(w.readAfter) {
+		return nil
+	}
 	next, err := outcome.Evaluate(ctx, ch, w.rec)
 	if err != nil {
+		w.readFailed(time.Now())
 		return err
 	}
+	w.readFailures, w.readAfter = 0, time.Time{}
 	if next.State != w.rec.State {
 		return s.transition(ctx, k, w, next)
 	}
 	if w.inFlight != ([32]byte{}) {
-		mined, status, err := ch.Receipt(ctx, w.inFlight)
+		mined, status, block, err := ch.Receipt(ctx, w.inFlight)
 		if err != nil || !mined {
 			return err
 		}
@@ -353,17 +381,31 @@ func (s *Service) step(ctx context.Context, k attest.LegKey, w *legWork) error {
 		w.inFlight = [32]byte{}
 		if status == 1 {
 			a.Outcome = outcome.AttemptMined
+			w.landed = true
 			return s.attempt(ctx, a) // stays settling until the log is final
 		}
 		a.Outcome, a.Error = outcome.AttemptReverted, "receipt status 0"
 		if err := s.attempt(ctx, a); err != nil {
 			return err
 		}
+		// Another relayer's transaction may have used the leg first (this one then reverts AlreadyUsed): the leg
+		// is settling on that transaction and stays so.
+		used, err := ch.IsUsed(ctx, w.leg.Leg.Kernel, w.leg.Leg.Kind, k.TxHash, block)
+		if err != nil {
+			return err
+		}
+		if used {
+			w.landed = true
+			return nil
+		}
 		// A revert is provisional (REPLIES 2): the leg returns to certifying and may be relayed again.
 		next.State = outcome.Certifying
 		return s.transition(ctx, k, w, next)
 	}
-	if w.rec.State != outcome.Certifying || s.cfg.Signer == nil {
+	// Certifying, or settling with nothing in flight here (resumed after a restart, or relayed by another node):
+	// relayed unless a transaction using the leg is known mined. A relay of a leg already used is refused by the
+	// estimate (AlreadyUsed) and sends nothing.
+	if s.cfg.Signer == nil || w.landed {
 		return nil
 	}
 	if time.Now().Before(w.relayAfter) {
