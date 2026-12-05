@@ -102,3 +102,11 @@ func TestAQuietChainsStaleClockDoesNotBlockTheRelay(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 }
+
+func TestAnAlreadyUsedLegIsNotAnAttempt(t *testing.T) {
+	f := &fakeEVM{estimateErr: rpcErr{3, "execution reverted", kernelErr("AlreadyUsed")}, limit: 30_000_000}
+	r := Relay(context.Background(), f, kernel, []byte{1}, big.NewInt(150_000))
+	if r.Sent || r.Outcome != "" || r.Err != nil || len(f.sent) != 0 {
+		t.Fatalf("%+v", r)
+	}
+}

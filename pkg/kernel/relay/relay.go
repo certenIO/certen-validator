@@ -190,6 +190,11 @@ func RelayInWindow(ctx context.Context, evm EVM, kernel [20]byte, data []byte, f
 			// The node did not answer (rate limit, timeout, transport): a failed read, not a revert. Retry.
 			return Result{Err: fmt.Errorf("estimate: %w", err)}
 		}
+		if isKernelError(err, "AlreadyUsed") {
+			// Another relay already ran this leg on the kernel: nothing to send and nothing to record; the outcome
+			// follower reads its log once it is final.
+			return Result{}
+		}
 		ce, ok := evm.(ClockedEVM)
 		if !ok || !isOutsideWindow(err) || win.Now.IsZero() {
 			return Result{Outcome: "estimate_reverted", Err: RevertError(err)}
@@ -218,9 +223,12 @@ func RelayInWindow(ctx context.Context, evm EVM, kernel [20]byte, data []byte, f
 	return Result{Sent: true, EVMTx: h, GasLimit: gas, Outcome: "sent"}
 }
 
-func isOutsideWindow(err error) bool {
+func isOutsideWindow(err error) bool { return isKernelError(err, "OutsideWindow") }
+
+// isKernelError reports whether err's revert data is the kernel error name.
+func isKernelError(err error, name string) bool {
 	d := revertData(err)
-	id := KernelABI.Errors["OutsideWindow"].ID
+	id := KernelABI.Errors[name].ID
 	return len(d) >= 10 && strings.EqualFold(d[2:10], hex.EncodeToString(id[:4]))
 }
 

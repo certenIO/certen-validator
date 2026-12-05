@@ -37,13 +37,30 @@ type memStore struct {
 	states    []string
 	attempts  []string
 	summaries []string
+	stored    map[int]outcome.LegRecord // latest per leg index; a terminal row is never changed (as the SQL)
 }
 
 func (m *memStore) SaveLeg(_ context.Context, l outcome.LegRecord) error {
 	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.stored == nil {
+		m.stored = map[int]outcome.LegRecord{}
+	}
+	if old, ok := m.stored[l.Index]; ok && !outcome.IsOpen(old.State) {
+		return nil
+	}
 	m.states = append(m.states, l.State)
-	m.mu.Unlock()
+	m.stored[l.Index] = l
 	return nil
+}
+func (m *memStore) LegsOf(context.Context, [32]byte) ([]outcome.LegRecord, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []outcome.LegRecord
+	for _, l := range m.stored {
+		out = append(out, l)
+	}
+	return out, nil
 }
 func (m *memStore) RecordAttempt(_ context.Context, a outcome.Attempt) error {
 	m.mu.Lock()
@@ -250,5 +267,26 @@ func TestRelayBackoffDoublesToTenMinutes(t *testing.T) {
 		if got := relayBackoff(i + 1); got != w {
 			t.Fatalf("failure %d: %v, want %v", i+1, got, w)
 		}
+	}
+}
+
+// After a restart, discovery replays a transaction whose leg was already refused (or expired, or settled): the
+// stored terminal state stands; the leg is not worked, signed for or relayed, and the summary stays terminal.
+func TestALegTerminalInStorageIsNotWorkedAgain(t *testing.T) {
+	set, signers, cert, entry := fixture(t)
+	store := &memStore{stored: map[int]outcome.LegRecord{0: {TxHash: cert.TxHash, Index: 0, State: outcome.Refused,
+		Reason: "kernel_rule:D-8: the block's time is not stated on the main-index chain"}}}
+	ch := &chain{epoch: [32]byte{5}}
+	svc, _ := New(Config{Set: set, Observer: &certifier{c: cert}, Signer: signers[0], Store: store,
+		Chains: map[string]Chain{v1settest.ChainID: ch}, Logger: log.New(io.Discard, "", 0)})
+	svc.OnEntries([]intents.Entry{entry})
+	ctx := context.Background()
+	svc.drain(ctx)
+	svc.tick(ctx)
+	if svc.OpenLegCount() != 0 || ch.sent != 0 || len(store.attempts) != 0 {
+		t.Fatalf("open %d sent %d attempts %v", svc.OpenLegCount(), ch.sent, store.attempts)
+	}
+	if got := store.summaries[len(store.summaries)-1]; got != "failed" {
+		t.Fatalf("summary %q", got)
 	}
 }

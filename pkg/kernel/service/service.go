@@ -35,6 +35,8 @@ type Store interface {
 	RecordAttempt(ctx context.Context, a outcome.Attempt) error
 	WriteSummary(ctx context.Context, txHash [32]byte, legs []outcome.LegRecord) (outcome.Summary, error)
 	OpenLegs(ctx context.Context, limit int) ([]outcome.LegRecord, error)
+	// LegsOf is what is stored for a transaction's legs (state and reason at least).
+	LegsOf(ctx context.Context, txHash [32]byte) ([]outcome.LegRecord, error)
 }
 
 // Config wires a service.
@@ -234,6 +236,22 @@ func (s *Service) certify(ctx context.Context, c intents.Candidate) error {
 			return err
 		}
 	}
+	// A leg already terminal in storage (settled, expired or refused before a restart: discovery replays the
+	// account's entries) keeps that state; it is never worked, signed for or relayed again, so the stored statement
+	// stays the truth.
+	if s.cfg.Store != nil {
+		stored, err := s.cfg.Store.LegsOf(ctx, c.TxHash)
+		if err != nil {
+			return err
+		}
+		for _, st := range stored {
+			for i := range recs {
+				if recs[i].Index == st.Index && !outcome.IsOpen(st.State) {
+					recs[i].State, recs[i].Reason = st.State, st.Reason
+				}
+			}
+		}
+	}
 	s.mu.Lock()
 	all := map[int]outcome.LegRecord{}
 	for _, r := range recs {
@@ -249,7 +267,7 @@ func (s *Service) certify(ctx context.Context, c intents.Candidate) error {
 		return nil
 	}
 	for i, l := range cert.Legs {
-		if l.State != intents.StateCertifying {
+		if l.State != intents.StateCertifying || recs[i].State != outcome.Certifying {
 			continue
 		}
 		k := attest.LegKey{TxHash: c.TxHash, LegIndex: l.Index}
