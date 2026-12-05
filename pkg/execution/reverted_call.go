@@ -204,6 +204,10 @@ func (e *chainReadError) Unwrap() error { return e.err }
 
 func readErr(err error) error { return &chainReadError{err: err} }
 
+// ChainReadError marks err, from a settlement check outside this package (pkg/midnightlane), as a chain read that did
+// not happen rather than a verdict: IsChainReadError reports it.
+func ChainReadError(err error) error { return readErr(err) }
+
 // IsChainReadError reports whether err is a failed chain read rather than a verdict.
 func IsChainReadError(err error) bool {
 	var r *chainReadError

@@ -26,6 +26,27 @@ type Network struct {
 	Observer *midnight.Observer
 	// Submitter relays this validator's executes. Every validator that may lead needs one.
 	Submitter *midnight.Submitter
+	// Check establishes that the endpoints serve this network (its genesis, an indexer and node that agree, a submitter
+	// for this chain). The lane runs it, again and again until it passes, before it reads or submits anything on the
+	// network, so a validator starts while a submitter is still syncing its wallet, or the network is briefly out of
+	// reach, and its other chains are not held hostage. A Check error wrapping ErrMisconfigured is a wrong endpoint, not
+	// an outage: it is reported as such and still retried, since the operator may fix it. Nil: nothing to check.
+	Check func(ctx context.Context) error
+}
+
+// ErrMisconfigured marks a Network.Check failure that is a wrong endpoint (another genesis, a submitter for another
+// chain) rather than one out of reach.
+var ErrMisconfigured = errors.New("misconfigured")
+
+// ErrNetworkNotReady is the error of every read or submission on a network whose Check has not passed yet.
+var ErrNetworkNotReady = errors.New("not checked yet")
+
+// netState is a network's Check progress. Guarded by Lane.mu.
+type netState struct {
+	ready bool
+	err   error
+	fails int
+	next  time.Time
 }
 
 // Certificates is CERTEN's committed record of intent certificates (the validator app).
@@ -61,6 +82,10 @@ type Config struct {
 	Retain time.Duration
 	// SignTimeout bounds one peer's signature request (default 20 s).
 	SignTimeout time.Duration
+	// CheckTimeout bounds one Network.Check (default 30 s); CheckBackoff is the longest wait between two failed
+	// Checks (default 1 min; they start at Poll and double).
+	CheckTimeout time.Duration
+	CheckBackoff time.Duration
 }
 
 // Lane settles members on Midnight networks. It implements consensus.MidnightLane and execution.MidnightSettlements.
@@ -68,6 +93,7 @@ type Lane struct {
 	cfg     Config
 	mu      sync.Mutex
 	entries map[string]*entry
+	nets    map[int64]*netState
 	unsaved error
 	now     func() time.Time
 }
@@ -100,6 +126,8 @@ func New(cfg Config) (*Lane, error) {
 	def(&cfg.Resubmit, 3*time.Minute)
 	def(&cfg.Retain, 30*24*time.Hour)
 	def(&cfg.SignTimeout, 20*time.Second)
+	def(&cfg.CheckTimeout, 30*time.Second)
+	def(&cfg.CheckBackoff, time.Minute)
 	if cfg.Logf == nil {
 		cfg.Logf = func(string, ...interface{}) {}
 	}
@@ -107,7 +135,58 @@ func New(cfg Config) (*Lane, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Lane{cfg: cfg, entries: entries, now: time.Now}, nil
+	nets := make(map[int64]*netState, len(cfg.Networks))
+	for id, n := range cfg.Networks {
+		nets[id] = &netState{ready: n.Check == nil}
+	}
+	return &Lane{cfg: cfg, entries: entries, nets: nets, now: time.Now}, nil
+}
+
+// Ready reports whether the network's Check has passed, and the last Check error while it has not.
+func (l *Lane) Ready(chainID int64) (bool, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	st, ok := l.nets[chainID]
+	if !ok {
+		return false, fmt.Errorf("Midnight network %d is not configured on this validator", chainID)
+	}
+	return st.ready, st.err
+}
+
+// checkNetworks runs the Check of every network that has not passed it and is due.
+func (l *Lane) checkNetworks(ctx context.Context) {
+	for id, n := range l.cfg.Networks {
+		l.mu.Lock()
+		st := l.nets[id]
+		due := !st.ready && !l.now().Before(st.next)
+		l.mu.Unlock()
+		if !due || ctx.Err() != nil {
+			continue
+		}
+		cctx, cancel := context.WithTimeout(ctx, l.cfg.CheckTimeout)
+		err := n.Check(cctx)
+		cancel()
+		l.mu.Lock()
+		if err == nil {
+			st.ready, st.err = true, nil
+			l.mu.Unlock()
+			l.cfg.Logf("🌘 [MIDNIGHT] network %d checked: reads and submissions open", id)
+			continue
+		}
+		st.err = err
+		st.fails++
+		wait := l.cfg.Poll << min(st.fails-1, 16)
+		if wait > l.cfg.CheckBackoff || wait <= 0 {
+			wait = l.cfg.CheckBackoff
+		}
+		st.next = l.now().Add(wait)
+		l.mu.Unlock()
+		if errors.Is(err, ErrMisconfigured) {
+			l.cfg.Logf("❌ [MIDNIGHT] network %d is misconfigured, nothing is read or submitted on it: %v (checked again in %s)", id, err, wait)
+		} else {
+			l.cfg.Logf("⏳ [MIDNIGHT] network %d not reachable yet, nothing is read or submitted on it: %v (checked again in %s)", id, err, wait)
+		}
+	}
 }
 
 // persistLocked writes the lane. Caller holds l.mu.
@@ -198,6 +277,12 @@ func (l *Lane) network(chainID int64) (*Network, error) {
 	n, ok := l.cfg.Networks[chainID]
 	if !ok {
 		return nil, fmt.Errorf("Midnight network %d is not configured on this validator", chainID)
+	}
+	if ready, cerr := l.Ready(chainID); !ready {
+		if cerr != nil {
+			return nil, fmt.Errorf("Midnight network %d: %w (last check: %v)", chainID, ErrNetworkNotReady, cerr)
+		}
+		return nil, fmt.Errorf("Midnight network %d: %w", chainID, ErrNetworkNotReady)
 	}
 	return n, nil
 }
@@ -342,6 +427,7 @@ func (l *Lane) Run(ctx context.Context) {
 	t := time.NewTicker(l.cfg.Poll)
 	defer t.Stop()
 	for {
+		l.checkNetworks(ctx)
 		l.tick(ctx)
 		select {
 		case <-ctx.Done():
@@ -688,14 +774,16 @@ func (l *Lane) VerifySettlement(ctx context.Context, signed *consensus.CertenInt
 	} else if err := CheckForMember(acct, chainID, own.ADIHash, t.AuthorityBook); err != nil {
 		return nil, err
 	}
-	// It is THIS transaction that consumed the leaf, not one before it.
+	// It is THIS transaction that consumed the leaf, not one before it. Neither a network not checked yet nor a failed
+	// read of the block is a verdict on the transaction: both are chain reads that did not happen, and the caller waits
+	// rather than record the member as not settled.
 	n, err := l.network(chainID)
 	if err != nil {
-		return nil, err
+		return nil, execution.ChainReadError(err)
 	}
 	tx, found, err := consumerInBlock(ctx, n.Observer, own.Account, leaf, entry, obs.Height)
 	if err != nil {
-		return nil, err
+		return nil, execution.ChainReadError(err)
 	}
 	if !found || !strings.EqualFold(tx, obs.TxHash) {
 		return nil, fmt.Errorf("transaction %s is not the one that consumed the member's leaf", obs.TxHash)
