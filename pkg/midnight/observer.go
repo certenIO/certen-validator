@@ -254,6 +254,9 @@ func (o *Observer) FinalizedTime(ctx context.Context) (height uint64, unixSecond
 }
 
 func (o *Observer) graphql(ctx context.Context, query string, vars map[string]any, out any) error {
+	if err := refused(o.ep.Indexer); err != nil {
+		return err
+	}
 	body, _ := json.Marshal(map[string]any{"query": query, "variables": vars})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, o.ep.Indexer, bytes.NewReader(body))
 	if err != nil {
@@ -268,6 +271,7 @@ func (o *Observer) graphql(ctx context.Context, query string, vars map[string]an
 		return fmt.Errorf("midnight indexer: %w", err)
 	}
 	defer res.Body.Close()
+	noteResponse(o.ep.Indexer, res)
 	raw, err := io.ReadAll(io.LimitReader(res.Body, 64<<20))
 	if err != nil {
 		return err
@@ -291,6 +295,9 @@ func (o *Observer) graphql(ctx context.Context, query string, vars map[string]an
 }
 
 func (o *Observer) rpc(ctx context.Context, method string, params []any, out any) error {
+	if err := refused(o.ep.Node); err != nil {
+		return err
+	}
 	body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, o.ep.Node, bytes.NewReader(body))
 	if err != nil {
@@ -302,9 +309,13 @@ func (o *Observer) rpc(ctx context.Context, method string, params []any, out any
 		return fmt.Errorf("midnight node: %w", err)
 	}
 	defer res.Body.Close()
+	noteResponse(o.ep.Node, res)
 	raw, err := io.ReadAll(io.LimitReader(res.Body, 8<<20))
 	if err != nil {
 		return err
+	}
+	if res.StatusCode != http.StatusOK {
+		return fmt.Errorf("midnight node %s: HTTP %d", method, res.StatusCode)
 	}
 	var env struct {
 		Result json.RawMessage `json:"result"`
