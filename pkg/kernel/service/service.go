@@ -35,6 +35,8 @@ type Store interface {
 	RecordAttempt(ctx context.Context, a outcome.Attempt) error
 	WriteSummary(ctx context.Context, txHash [32]byte, legs []outcome.LegRecord) (outcome.Summary, error)
 	OpenLegs(ctx context.Context, limit int) ([]outcome.LegRecord, error)
+	// LegsOf is what is stored for a transaction's legs (state and reason at least).
+	LegsOf(ctx context.Context, txHash [32]byte) ([]outcome.LegRecord, error)
 }
 
 // Config wires a service.
@@ -81,6 +83,27 @@ type legWork struct {
 	rec         outcome.LegRecord
 	certifiedAt time.Time
 	inFlight    [32]byte // the EVM tx of the attempt not yet mined
+	// After a relay that did not send (estimate reverted, send failed, node did not answer), the next relay waits
+	// until relayAfter: 30 s, doubling per failure up to 10 min. The outcome is still read every tick.
+	relayFailures int
+	relayAfter    time.Time
+}
+
+// relayBackoff is the wait after the n-th consecutive relay failure.
+func relayBackoff(n int) time.Duration {
+	d := 30 * time.Second
+	for i := 1; i < n && d < 10*time.Minute; i++ {
+		d *= 2
+	}
+	if d > 10*time.Minute {
+		d = 10 * time.Minute
+	}
+	return d
+}
+
+func (w *legWork) relayFailed(now time.Time) {
+	w.relayFailures++
+	w.relayAfter = now.Add(relayBackoff(w.relayFailures))
 }
 
 // New builds a service.
@@ -213,6 +236,22 @@ func (s *Service) certify(ctx context.Context, c intents.Candidate) error {
 			return err
 		}
 	}
+	// A leg already terminal in storage (settled, expired or refused before a restart: discovery replays the
+	// account's entries) keeps that state; it is never worked, signed for or relayed again, so the stored statement
+	// stays the truth.
+	if s.cfg.Store != nil {
+		stored, err := s.cfg.Store.LegsOf(ctx, c.TxHash)
+		if err != nil {
+			return err
+		}
+		for _, st := range stored {
+			for i := range recs {
+				if recs[i].Index == st.Index && !outcome.IsOpen(st.State) {
+					recs[i].State, recs[i].Reason = st.State, st.Reason
+				}
+			}
+		}
+	}
 	s.mu.Lock()
 	all := map[int]outcome.LegRecord{}
 	for _, r := range recs {
@@ -228,7 +267,7 @@ func (s *Service) certify(ctx context.Context, c intents.Candidate) error {
 		return nil
 	}
 	for i, l := range cert.Legs {
-		if l.State != intents.StateCertifying {
+		if l.State != intents.StateCertifying || recs[i].State != outcome.Certifying {
 			continue
 		}
 		k := attest.LegKey{TxHash: c.TxHash, LegIndex: l.Index}
@@ -327,6 +366,9 @@ func (s *Service) step(ctx context.Context, k attest.LegKey, w *legWork) error {
 	if w.rec.State != outcome.Certifying || s.cfg.Signer == nil {
 		return nil
 	}
+	if time.Now().Before(w.relayAfter) {
+		return nil
+	}
 	if !relay.ShouldRelay(s.cfg.Roster, s.cfg.Me, w.leg.Chain.ChainID, k.TxHash, w.certifiedAt, time.Now(),
 		time.Duration(s.cfg.Set.RelayGrace)*time.Second) {
 		return nil
@@ -343,7 +385,13 @@ func (s *Service) step(ctx context.Context, k attest.LegKey, w *legWork) error {
 	if err != nil {
 		return err
 	}
-	res := relay.Relay(ctx, ch, w.leg.Leg.Kernel, data, floor)
+	res := relay.RelayInWindow(ctx, ch, w.leg.Leg.Kernel, data, floor,
+		relay.Window{NotBefore: w.leg.Leg.NotBefore, NotAfter: w.leg.Leg.NotAfter, Now: time.Now()})
+	if !res.Sent {
+		w.relayFailed(time.Now())
+	} else {
+		w.relayFailures, w.relayAfter = 0, time.Time{}
+	}
 	if res.Outcome == "" {
 		return res.Err
 	}

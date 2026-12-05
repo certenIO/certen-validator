@@ -9,6 +9,7 @@ import (
 	"github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/ethclient"
 	"github.com/ethereum/go-ethereum/rpc"
@@ -33,6 +34,23 @@ type Eth struct {
 func (e *Eth) EstimateGas(ctx context.Context, to [20]byte, data []byte) (uint64, error) {
 	t := common.Address(to)
 	return e.Client.EstimateGas(ctx, ethereum.CallMsg{From: e.From, To: &t, Data: data})
+}
+
+// LatestTime is the timestamp of the chain's latest block.
+func (e *Eth) LatestTime(ctx context.Context) (uint64, error) {
+	h, err := e.Client.HeaderByNumber(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	return h.Time, nil
+}
+
+// CallAt is eth_call at the latest state with the block time overridden and the gas stated.
+func (e *Eth) CallAt(ctx context.Context, to [20]byte, data []byte, gas, blockTime uint64) error {
+	var out hexutil.Bytes
+	args := map[string]interface{}{"from": e.From, "to": common.Address(to), "data": hexutil.Bytes(data), "gas": hexutil.Uint64(gas)}
+	return e.Client.Client().CallContext(ctx, &out, "eth_call", args, "latest", map[string]interface{}{},
+		map[string]interface{}{"time": hexutil.Uint64(blockTime)})
 }
 
 func (e *Eth) BlockGasLimit(ctx context.Context) (uint64, error) {
