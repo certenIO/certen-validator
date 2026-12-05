@@ -26,6 +26,8 @@ type Eth struct {
 	SignTx  func(*types.Transaction) (*types.Transaction, error)
 	// LogLookback bounds how far back from the finalized block settlement logs are searched (default 200,000).
 	LogLookback uint64
+	// LogChunk is the most blocks one eth_getLogs call asks for (default 10,000).
+	LogChunk uint64
 }
 
 func (e *Eth) EstimateGas(ctx context.Context, to [20]byte, data []byte) (uint64, error) {
@@ -138,18 +140,34 @@ func (e *Eth) SettledLogs(ctx context.Context, kernel [20]byte, kind uint8, txHa
 	if look == 0 {
 		look = 200_000
 	}
-	from := uint64(0)
+	chunk := e.LogChunk
+	if chunk == 0 {
+		chunk = 10_000
+	}
+	floor := uint64(0)
 	if toBlock > look {
-		from = toBlock - look
+		floor = toBlock - look
 	}
-	logs, err := e.Client.FilterLogs(ctx, ethereum.FilterQuery{
-		FromBlock: new(big.Int).SetUint64(from), ToBlock: new(big.Int).SetUint64(toBlock),
-		Addresses: []common.Address{kernel}, Topics: [][]common.Hash{{ev.ID}, {txHash}},
-	})
-	if err != nil {
-		return nil, err
+	// Newest first, one bounded range at a time (providers cap eth_getLogs ranges, 50,000 blocks on publicnode and
+	// less elsewhere); the search stops at the first range that holds the transaction's log.
+	for hi := toBlock; ; {
+		lo := floor
+		if hi-floor >= chunk {
+			lo = hi - chunk + 1
+		}
+		logs, err := e.Client.FilterLogs(ctx, ethereum.FilterQuery{
+			FromBlock: new(big.Int).SetUint64(lo), ToBlock: new(big.Int).SetUint64(hi),
+			Addresses: []common.Address{kernel}, Topics: [][]common.Hash{{ev.ID}, {txHash}},
+		})
+		if err != nil {
+			return nil, err
+		}
+		out, err := SettledFromLogs(kernel, kind, txHash, logs)
+		if err != nil || len(out) > 0 || lo == floor {
+			return out, err
+		}
+		hi = lo - 1
 	}
-	return SettledFromLogs(kernel, kind, txHash, logs)
 }
 
 func eventFor(kind uint8) (abi.Event, error) {

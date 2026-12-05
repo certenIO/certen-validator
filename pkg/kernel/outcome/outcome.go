@@ -90,25 +90,28 @@ func Evaluate(ctx context.Context, v ChainView, l LegRecord) (LegRecord, error) 
 	if err != nil {
 		return l, err
 	}
-	logs, err := v.SettledLogs(ctx, l.Leg.Kernel, l.Leg.Kind, l.TxHash, fin)
-	if err != nil {
-		return l, err
-	}
-	for _, g := range logs {
-		if g.Removed || g.Block > fin {
-			continue
-		}
-		if g.Leaf != l.Leaf {
-			return l, ErrForeignLeaf
-		}
-		l.State, l.Reason, l.SettledTx, l.SettledBlock = Settled, "", g.EVMTx, g.Block
-		return l, nil
-	}
+	// The kernel marks txHash used in the same transaction that emits its Executed / ControlApplied log, so a leg
+	// that is not used at the finalized block has no settlement log at or before it: logs are searched only once
+	// it is used (an unrelayed leg costs no log query).
 	used, err := v.IsUsed(ctx, l.Leg.Kernel, l.Leg.Kind, l.TxHash, fin)
 	if err != nil {
 		return l, err
 	}
 	if used {
+		logs, err := v.SettledLogs(ctx, l.Leg.Kernel, l.Leg.Kind, l.TxHash, fin)
+		if err != nil {
+			return l, err
+		}
+		for _, g := range logs {
+			if g.Removed || g.Block > fin {
+				continue
+			}
+			if g.Leaf != l.Leaf {
+				return l, ErrForeignLeaf
+			}
+			l.State, l.Reason, l.SettledTx, l.SettledBlock = Settled, "", g.EVMTx, g.Block
+			return l, nil
+		}
 		// Used at a finalized block but its log not found yet: never expire it; the log is read again next time.
 		return l, nil
 	}
