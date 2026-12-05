@@ -105,6 +105,22 @@ func VerifyEvidence(ctx context.Context, ev *Evidence) (*AccountVote, error) {
 	}
 	facts := Facts{TxType: txn.Body.Type()}
 
+	// What the transaction requires beyond its principal's set is derived from the transaction, never taken from the
+	// evidence: evidence that understates it would make the vote require less than the executor did (SPEC-C D-2).
+	// Evidence stating anything else is refused, so a builder that disagrees with the derivation is found.
+	required, err := DeriveRequired(txn)
+	if err != nil {
+		return nil, fmt.Errorf("the authorities the governed transaction requires: %w", err)
+	}
+	if !stringsEqual(ev.Extra, required.Extra) {
+		return nil, fmt.Errorf("the evidence states the extra authorities %v; the transaction requires %v",
+			ev.Extra, required.Extra)
+	}
+	if ev.IgnoreDisabled != required.IgnoreDisabled {
+		return nil, fmt.Errorf("the evidence states ignoreDisabled %v; the %v transaction requires %v",
+			ev.IgnoreDisabled, txn.Body.Type(), required.IgnoreDisabled)
+	}
+
 	for i, s := range ev.Signatures {
 		sig, err := decodeSignature(s.Signature)
 		if err != nil {
@@ -145,7 +161,7 @@ func VerifyEvidence(ctx context.Context, ev *Evidence) (*AccountVote, error) {
 		facts.Votes = append(facts.Votes, v.Fact)
 	}
 
-	authorities, decided, err := AuthoritySetAt(ev.AuthoritySet, ev.Account)
+	authorities, decided, err := AuthoritySetAt(ev.AuthoritySet, ev.Account, hex.EncodeToString(txn.GetHash()))
 	if err != nil {
 		return nil, fmt.Errorf("the authority set at execution: %w", err)
 	}
@@ -166,7 +182,7 @@ func VerifyEvidence(ctx context.Context, ev *Evidence) (*AccountVote, error) {
 		}
 		timelines[normalizeAccURL(ph.Page)] = states
 	}
-	return Evaluate(ctx, facts, timelines, ev.Account, ev.Authorities, ev.Extra, ev.IgnoreDisabled)
+	return Evaluate(ctx, facts, timelines, ev.Account, ev.Authorities, required.Extra, required.IgnoreDisabled)
 }
 
 type evidenceTimelines map[string]States
