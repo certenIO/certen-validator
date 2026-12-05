@@ -61,6 +61,18 @@ func (m *MidnightMember) Transfer(authorityBook [32]byte, authorityPage uint64) 
 	}
 }
 
+// recipientLabel names the member's recipient for a log line: the shielded coin key, or the unshielded user or
+// contract address (a shielded member leaves Recipient zero).
+func (m *MidnightMember) recipientLabel() string {
+	if m.Shielded != nil {
+		return fmt.Sprintf("shielded coin key %x", m.Shielded.CoinKey[:8])
+	}
+	if m.Recipient.Contract {
+		return fmt.Sprintf("contract %x", m.Recipient.Address[:8])
+	}
+	return fmt.Sprintf("user %x", m.Recipient.Address[:8])
+}
+
 // ShieldedRecipient is a copy of the member's shielded recipient (nil for an unshielded transfer).
 func (m *MidnightMember) ShieldedRecipient() *midnight.ShieldedRecipient {
 	if m.Shielded == nil {
@@ -288,7 +300,7 @@ func (bv *BFTValidator) enqueueMidnight(m *MidnightMember, att *PendingAttestati
 	err := lane.Enqueue(m, att, commitHeight)
 	switch {
 	case err == nil:
-		bv.logger.Printf("🌘 [MIDNIGHT-QUEUE] %s queued: %s of token %x to %x", m, m.Amount, m.Token[:4], m.Recipient.Address[:8])
+		bv.logger.Printf("🌘 [MIDNIGHT-QUEUE] %s queued: %s of token %x to %s", m, m.Amount, m.Token[:4], m.recipientLabel())
 		return nil
 	case errors.Is(err, ErrMemberAlreadyQueued):
 		bv.logger.Printf("🌘 [MIDNIGHT-QUEUE] %s already queued — not queued twice", m)
