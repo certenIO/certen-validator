@@ -81,7 +81,7 @@ func VerifyVoteEvidence(ctx context.Context, g0 *G0Result, ev *govvote.Evidence,
 			g0.ExecMBI)
 	}
 
-	vote, err := govvote.VerifyEvidence(ctx, ev)
+	vote, err := govvote.VerifyEvidence(ctx, ev, g0.ExecMBI)
 	if err != nil {
 		return fmt.Errorf("the vote's evidence does not verify: %w", err)
 	}

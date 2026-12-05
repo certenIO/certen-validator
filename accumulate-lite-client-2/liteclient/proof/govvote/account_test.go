@@ -3,7 +3,6 @@
 package govvote
 
 import (
-	"context"
 	"encoding/hex"
 	"errors"
 	"strings"
@@ -290,7 +289,7 @@ func TestEvidenceAuthoritySetIsReplayed(t *testing.T) {
 		} {
 			f := loadFixture(t, name)
 			c.tamper(f.Evidence)
-			if _, err := VerifyEvidence(context.Background(), f.Evidence); err == nil {
+			if _, err := verifyAtStatedBlock(f.Evidence); err == nil {
 				t.Fatalf("%s: tampered %s verified", name, c.what)
 			}
 		}

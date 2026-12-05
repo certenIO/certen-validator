@@ -159,7 +159,7 @@ func (a *g1Authorization) buildVoteEvidence(ctx context.Context, facts voteFacts
 	ev.AuthoritySet.DecidedByLiveState = decided
 
 	// The evidence must reproduce the vote, through the verifier's own evaluation.
-	again, err := govvote.VerifyEvidence(ctx, ev)
+	again, err := govvote.VerifyEvidence(ctx, ev, a.execMBI)
 	if err != nil {
 		return nil, fmt.Errorf("the vote's evidence does not verify: %w", err)
 	}

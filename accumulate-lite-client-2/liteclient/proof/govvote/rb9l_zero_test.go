@@ -3,7 +3,6 @@
 package govvote
 
 import (
-	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -140,7 +139,7 @@ func TestEvidenceWhoseBinaryMemberHoldsNothingIsRefused(t *testing.T) {
 				}
 				exercised++
 				refusedNotPanicked(t, fmt.Sprintf("%s: %s as %d zero bytes", name, s.name, n), func() error {
-					_, err := VerifyEvidence(context.Background(), f.Evidence)
+					_, err := verifyAtStatedBlock(f.Evidence)
 					return err
 				})
 			}

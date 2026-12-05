@@ -164,7 +164,7 @@ func runWindow(ctx context.Context, dsn, since, until, fixturesDir string, incRe
 		if err := proof.VerifyVoteEvidence(ctx, g0, gev, rec); err != nil {
 			fails = append(fails, fmt.Sprintf("the stored vote record does not evaluate again from its evidence: %v", err))
 		}
-		av, avErr := govvote.VerifyEvidence(ctx, gev)
+		av, avErr := govvote.VerifyEvidence(ctx, gev, g0.ExecMBI)
 		v14 := "G1 satisfied (stored vote record evaluates again)"
 		if avErr != nil || !av.Satisfied {
 			v14 = fmt.Sprintf("G1 NOT satisfied on replay (%v)", avErr)

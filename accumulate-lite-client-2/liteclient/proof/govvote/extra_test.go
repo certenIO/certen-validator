@@ -89,11 +89,47 @@ func TestEvidence_D2_UnderstatedRequirementsAreRefused(t *testing.T) {
 		} {
 			f := loadFixture(t, name)
 			c.tamper(t, f.Evidence)
-			_, err := VerifyEvidence(context.Background(), f.Evidence)
+			_, err := verifyAtStatedBlock(f.Evidence)
 			if err == nil || !strings.Contains(err.Error(), "the transaction requires") &&
 				!strings.Contains(err.Error(), "transaction requires") {
 				t.Fatalf("%s: %s: got %v, want the derivation's refusal", name, c.what, err)
 			}
+		}
+	}
+}
+
+// verifyAtStatedBlock verifies evidence at the execution block it states: the tests that use it tamper with other
+// members, and a verifier with a proof of execution would supply that same block.
+func verifyAtStatedBlock(ev *Evidence) (*AccountVote, error) {
+	var block int64
+	if ev != nil && ev.AuthoritySet != nil {
+		block = ev.AuthoritySet.Block
+	}
+	return VerifyEvidence(context.Background(), ev, block)
+}
+
+// Review M-1: the execution block and the principal are not the evidence's to choose.
+func TestEvidence_ExecutionBlockAndPrincipalAreNotTheEvidences(t *testing.T) {
+	for _, name := range evidenceFixtures {
+		f := loadFixture(t, name)
+		block := f.Evidence.AuthoritySet.Block
+		if _, err := VerifyEvidence(context.Background(), f.Evidence, block); err != nil {
+			t.Fatalf("%s: at its own block: %v", name, err)
+		}
+		if _, err := VerifyEvidence(context.Background(), f.Evidence, block+6); err == nil ||
+			!strings.Contains(err.Error(), "other than the execution block") {
+			t.Fatalf("%s: verified with the caller's execution block differing from the evidence's: %v", name, err)
+		}
+		f = loadFixture(t, name)
+		f.Evidence.AuthoritySet.Block = block + 6 // the evidence lies about the block; the caller knows the truth
+		if _, err := VerifyEvidence(context.Background(), f.Evidence, block); err == nil {
+			t.Fatalf("%s: evidence stating another execution block verified", name)
+		}
+		f = loadFixture(t, name)
+		f.Evidence.Account = "acc://someone-else.acme/data"
+		if _, err := VerifyEvidence(context.Background(), f.Evidence, block); err == nil ||
+			!strings.Contains(err.Error(), "the transaction's principal") {
+			t.Fatalf("%s: evidence naming another principal: %v", name, err)
 		}
 	}
 }
