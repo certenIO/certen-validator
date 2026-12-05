@@ -95,6 +95,8 @@ type legWork struct {
 	// readAfter: 15 s, doubling per failure up to 2 min, so a limited provider is not asked again every tick.
 	readFailures int
 	readAfter    time.Time
+	// evaluatedAt is the finalized block the outcome was last read at (0: not yet read).
+	evaluatedAt uint64
 }
 
 func backoff(n int, first, max time.Duration) time.Duration {
@@ -338,6 +340,7 @@ func (s *Service) tick(ctx context.Context) {
 		keys = append(keys, k)
 	}
 	s.mu.Unlock()
+	fins := map[string]finRead{}
 	for _, k := range keys {
 		if ctx.Err() != nil {
 			return
@@ -348,25 +351,58 @@ func (s *Service) tick(ctx context.Context) {
 		if w == nil {
 			continue
 		}
-		if err := s.step(ctx, k, w); err != nil {
+		if err := s.step(ctx, k, w, fins); err != nil {
 			s.cfg.Logger.Printf("[KERNEL] %x/%d: %v", k.TxHash[:8], k.LegIndex, err)
 		}
 	}
 }
 
+// finRead is one chain's finalized block, read once per tick for every leg on that chain.
+type finRead struct {
+	number, time uint64
+	err          error
+}
+
+// pinned answers Finalized from the tick's one read of the chain.
+type pinned struct {
+	Chain
+	f finRead
+}
+
+func (p pinned) Finalized(context.Context) (uint64, uint64, error) {
+	return p.f.number, p.f.time, p.f.err
+}
+
 // step advances one open leg: read the outcome, follow an attempt in flight, or collect signatures and relay.
-func (s *Service) step(ctx context.Context, k attest.LegKey, w *legWork) error {
-	ch, ok := s.cfg.Chains[w.leg.Chain.ChainID.String()]
+func (s *Service) step(ctx context.Context, k attest.LegKey, w *legWork, fins map[string]finRead) error {
+	id := w.leg.Chain.ChainID.String()
+	ch, ok := s.cfg.Chains[id]
 	if !ok {
 		return nil // certified and attested on request; this validator does not read or relay this chain
 	}
 	if time.Now().Before(w.readAfter) {
 		return nil
 	}
-	next, err := outcome.Evaluate(ctx, ch, w.rec)
-	if err != nil {
+	f, ok := fins[id]
+	if !ok {
+		f.number, f.time, f.err = ch.Finalized(ctx)
+		fins[id] = f
+	}
+	if f.err != nil {
 		w.readFailed(time.Now())
-		return err
+		return f.err
+	}
+	// A leg's outcome is read at a finalized block (outcome.Evaluate decides from that block alone), so it is read
+	// again only once the chain's finalized block has moved.
+	next := w.rec
+	if f.number != w.evaluatedAt {
+		var err error
+		next, err = outcome.Evaluate(ctx, pinned{Chain: ch, f: f}, w.rec)
+		if err != nil {
+			w.readFailed(time.Now())
+			return err
+		}
+		w.evaluatedAt = f.number
 	}
 	w.readFailures, w.readAfter = 0, time.Time{}
 	if next.State != w.rec.State {
