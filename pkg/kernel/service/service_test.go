@@ -88,6 +88,8 @@ type chain struct {
 	epoch       [32]byte
 	finErr      error
 	finCalls    int
+	fixedFin    bool
+	usedReads   int
 }
 
 func (c *chain) EstimateGas(context.Context, [20]byte, []byte) (uint64, error) {
@@ -104,9 +106,13 @@ func (c *chain) Receipt(context.Context, [32]byte) (bool, uint64, uint64, error)
 }
 func (c *chain) Finalized(context.Context) (uint64, uint64, error) {
 	c.finCalls++
-	return 100, 1500, c.finErr
+	if c.fixedFin {
+		return 100, 1500, c.finErr
+	}
+	return 100 + uint64(c.finCalls), 1500, c.finErr // the finalized block moves at every read unless fixed
 }
 func (c *chain) IsUsed(context.Context, [20]byte, uint8, [32]byte, uint64) (bool, error) {
+	c.usedReads++
 	return c.used || c.logLeaf != nil, nil
 }
 func (c *chain) Epoch(context.Context, [20]byte, uint64) ([32]byte, error) { return c.epoch, nil }
@@ -410,5 +416,32 @@ func TestALegPastItsWindowIsNotRelayed(t *testing.T) {
 	svc.tick(context.Background())
 	if ch.sent != 0 || len(store.attempts) != 0 {
 		t.Fatalf("sent %d attempts %v", ch.sent, store.attempts)
+	}
+}
+
+// The chain's finalized block is read once per tick for all its legs, and a leg's outcome is read again only once
+// that block has moved (it is decided at the finalized block alone).
+func TestTheOutcomeIsReadOncePerFinalizedBlock(t *testing.T) {
+	store := &memStore{}
+	ch := &chain{epoch: [32]byte{5}, fixedFin: true}
+	svc, cert := relayingService(t, store, ch)
+	ctx := context.Background()
+	svc.tick(ctx) // reads the outcome at block 100, relays
+	svc.tick(ctx)
+	svc.tick(ctx)
+	if ch.finCalls != 3 || ch.usedReads != 1 {
+		t.Fatalf("finalized read %d times, isUsed %d times", ch.finCalls, ch.usedReads)
+	}
+	ch.mined, ch.status = true, 1
+	leaf := cert.Legs[0].Leaf
+	ch.logLeaf = &leaf
+	svc.tick(ctx) // mined, but the finalized block has not moved: not settled yet
+	if svc.OpenLegCount() != 1 {
+		t.Fatal("settled without a new finalized block")
+	}
+	ch.fixedFin = false
+	svc.tick(ctx)
+	if svc.OpenLegCount() != 0 || store.states[len(store.states)-1] != "settled" {
+		t.Fatalf("states %v", store.states)
 	}
 }
