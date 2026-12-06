@@ -10,6 +10,7 @@ import (
 
 	"github.com/certen/independant-validator/pkg/kernel/kernelsign"
 	"github.com/certen/independant-validator/pkg/kernel/v1set"
+	"github.com/certen/independant-validator/pkg/midnight"
 )
 
 // Chain is the test chain id and its verifier.
@@ -74,4 +75,56 @@ func Set(powers []uint64) (*v1set.Set, []*v1set.Key) {
 		panic(err)
 	}
 	return s, keys
+}
+
+// The test Midnight network (Preview) and a kernel on it.
+const (
+	MidnightChainID = "6436001"
+	MidnightKernel  = "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf"
+	MidnightPrinc   = "acc://kernel-test.acme/mn-intents"
+	MidnightControl = "acc://kernel-test.acme/mn-control"
+)
+
+// MidnightKeys are the JubJub keys of validators validator-1 .. validator-n, derived from public seeds.
+func MidnightKeys(n int) []*midnight.Key {
+	out := make([]*midnight.Key, n)
+	for i := range out {
+		id := fmt.Sprintf("validator-%d", i+1)
+		seed := sha256.Sum256([]byte("certen v1settest midnight " + id))
+		k, err := midnight.DeriveKey(id, seed[:])
+		if err != nil {
+			panic(err)
+		}
+		out[i] = k
+	}
+	return out
+}
+
+// WithMidnight adds the test Midnight network to f: validator-1 .. validator-n with power 1 each and the threshold
+// given, and the test Midnight kernel.
+func WithMidnight(f *v1set.File, n int, threshold uint32) []*midnight.Key {
+	keys := MidnightKeys(n)
+	m := v1set.FileMidnight{ChainID: MidnightChainID, Threshold: threshold}
+	for i, k := range keys {
+		m.Validators = append(m.Validators, v1set.FileMidnightValidator{ID: fmt.Sprintf("validator-%d", i+1),
+			PublicKey: midnight.PointHex(k.PublicKey()), Power: 1})
+	}
+	f.Midnight = append(f.Midnight, m)
+	f.Kernels = append(f.Kernels, v1set.FileKernel{ChainID: MidnightChainID, Kernel: MidnightKernel, Principal: MidnightPrinc, Control: MidnightControl})
+	return keys
+}
+
+// MidnightSet is Set(powers) with WithMidnight(n, threshold).
+func MidnightSet(powers []uint64, n int, threshold uint32) (*v1set.Set, []*v1set.Key, []*midnight.Key) {
+	f, keys := File(powers)
+	mk := WithMidnight(&f, n, threshold)
+	raw, err := json.Marshal(f)
+	if err != nil {
+		panic(err)
+	}
+	s, err := v1set.Parse(raw)
+	if err != nil {
+		panic(err)
+	}
+	return s, keys, mk
 }

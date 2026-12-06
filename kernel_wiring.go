@@ -68,6 +68,13 @@ func startKernelIntents(ctx context.Context, cfg *config.Config, acc *accumulate
 
 	node := intents.NewV3Node(acc.QueryV3)
 	observer := &intents.Observer{Node: node, Set: set}
+	mnChains, err := kernelMidnight(cfg, set, signer)
+	if err != nil {
+		return nil, err
+	}
+	if mnChains != nil {
+		observer.Midnight = mnChains // never a typed nil: without Midnight chains the observer ignores Midnight legs
+	}
 	chains := map[string]service.Chain{}
 	var relayKey *ecdsa.PrivateKey
 	if signer != nil && cfg.EthPrivateKey != "" {
@@ -107,7 +114,7 @@ func startKernelIntents(ctx context.Context, cfg *config.Config, acc *accumulate
 		store = &outcome.Repository{DB: db.DB()}
 	}
 	svc, err := service.New(service.Config{
-		Set: set, Observer: observer, Signer: signer, Peers: cfg.AttestationPeers, Store: store, Chains: chains,
+		Set: set, Observer: observer, Signer: signer, Peers: cfg.AttestationPeers, Store: store, Chains: chains, Midnight: mnChains,
 		Roster: consensus.BatchLeaderRoster(), Me: cfg.ValidatorID, Route: node.RoutePartition,
 	})
 	if err != nil {
@@ -129,7 +136,7 @@ func startKernelIntents(ctx context.Context, cfg *config.Config, acc *accumulate
 	}
 	go svc.Run(ctx)
 	h := set.SetHash()
-	log.Printf("[KERNEL] kernel intents on: %d validators (power %d), %d chains, %d kernels, set hash %x, signer %v, relaying on %d chains",
-		len(set.Validators), set.TotalPower, len(set.Chains), len(set.Kernels), h[:], signer != nil, len(chains))
+	log.Printf("[KERNEL] kernel intents on: %d validators (power %d), %d chains, %d Midnight networks (%d read here), %d kernels, set hash %x, signer %v, relaying on %d chains",
+		len(set.Validators), set.TotalPower, len(set.Chains), len(set.Midnight), len(mnChains), len(set.Kernels), h[:], signer != nil, len(chains))
 	return svc, nil
 }

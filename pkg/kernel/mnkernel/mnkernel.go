@@ -1,0 +1,252 @@
+// Package mnkernel is the kernel pipeline's Midnight chain (MIDNIGHT-KERNEL.md 4 and 5): it reads Midnight kernels
+// from this validator's own indexer and node (genuineness for certification, outcomes at the finalized head) and relays
+// signed legs through the submitter sidecar, which is trusted with nothing: every outcome is read back here.
+package mnkernel
+
+import (
+	"context"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+
+	"github.com/certen/independant-validator/pkg/crypto/mnjubjub"
+	"github.com/certen/independant-validator/pkg/kernel/derivation"
+	"github.com/certen/independant-validator/pkg/kernel/intents"
+	"github.com/certen/independant-validator/pkg/kernel/outcome"
+	"github.com/certen/independant-validator/pkg/midnight"
+	"github.com/certen/independant-validator/pkg/midnight/mnstate"
+)
+
+// View reads one Midnight network at finalized blocks.
+type View interface {
+	// Head is the finalized head both the node and the indexer have.
+	Head(ctx context.Context) (midnight.Block, error)
+	// KernelAt is the kernel at address as of finalized block h, checked genuine for this network; nil, nil when no
+	// contract was there at h. An error wrapping midnight.ErrNotGenuine: a contract that is not the kernel release.
+	KernelAt(ctx context.Context, address [32]byte, h uint64) (*mnstate.Kernel, error)
+	// CallsAt is every contract call of block h, in block order.
+	CallsAt(ctx context.Context, h uint64) ([]midnight.BlockCall, error)
+}
+
+// Relayer proves and submits a call (the submitter sidecar, midnight.Submitter.KernelCall).
+type Relayer interface {
+	KernelCall(ctx context.Context, c midnight.KernelCall) (*midnight.TxResult, error)
+}
+
+// Chain is one Midnight network the pipeline reads and relays on.
+type Chain struct {
+	ChainID uint64
+	View    View
+	Relay   Relayer // nil: legs are followed, never relayed
+}
+
+// Chains are the Midnight networks by chain id; it is the observer's intents.MidnightReader.
+type Chains map[uint64]*Chain
+
+// GenuineKernel reads the kernel at the network's finalized head (MIDNIGHT-KERNEL.md 5).
+func (cs Chains) GenuineKernel(ctx context.Context, chainID uint64, address [32]byte) (*intents.MidnightKernel, error) {
+	c, ok := cs[chainID]
+	if !ok {
+		return nil, fmt.Errorf("Midnight %d is not read by this validator", chainID)
+	}
+	head, err := c.View.Head(ctx)
+	if err != nil {
+		return nil, err
+	}
+	k, err := c.View.KernelAt(ctx, address, head.Height)
+	if err != nil {
+		return nil, err
+	}
+	if k == nil {
+		return nil, fmt.Errorf("no contract at %x at block %d (yet)", address, head.Height)
+	}
+	return &intents.MidnightKernel{PrincipalHash: k.PrincipalHash, ControlHash: k.ControlHash, VerifierIDs: k.VerifierIDs}, nil
+}
+
+// ErrNotGenuineNow: the kernel read for an outcome is not genuine. A deployed kernel can never change, so this is a
+// reading that is wrong somewhere; the leg is left open and the error surfaced.
+var ErrNotGenuineNow = errors.New("mnkernel: the leg's kernel does not read as genuine")
+
+// Evaluate reads the leg's outcome at finalized block head (MIDNIGHT-KERNEL.md 4.4). Terminal legs are returned
+// unchanged. address is the kernel's full address (from the leg's payload).
+//
+//   - settled: used[(kind, txHash)] holds the local leaf; the settling transaction is the call, in the first block
+//     whose state has the entry, that wrote it. An entry with another leaf is outcome.ErrForeignLeaf.
+//   - expired epoch_moved: no entry, and the kernel's epoch is not the leg's.
+//   - expired after_tx_unused / window_passed: no entry, and head's time is past notAfter (afterTx unused at head:
+//     after_tx_unused).
+//   - no contract at head: open while the window lasts, then expired as an unused leg.
+func Evaluate(ctx context.Context, v View, l outcome.LegRecord, address [32]byte, head midnight.Block) (outcome.LegRecord, error) {
+	if !outcome.IsOpen(l.State) {
+		return l, nil
+	}
+	headTime := uint64(head.TimeMillis / 1000)
+	expireUnused := func(afterTxUsed bool) outcome.LegRecord {
+		l.State, l.Reason = outcome.Expired, outcome.ReasonWindowPassed
+		if l.Leg.AfterTx != ([32]byte{}) && !afterTxUsed {
+			l.Reason = outcome.ReasonAfterTxUnused
+		}
+		return l
+	}
+	k, err := v.KernelAt(ctx, address, head.Height)
+	if errors.Is(err, midnight.ErrNotGenuine) {
+		return l, fmt.Errorf("%w: %v", ErrNotGenuineNow, err)
+	}
+	if err != nil {
+		return l, err
+	}
+	if k == nil {
+		if headTime <= l.Leg.NotAfter {
+			return l, nil
+		}
+		return expireUnused(false), nil
+	}
+	key := midnight.UsedKey(l.Leg.Kind, l.TxHash)
+	if leaf, ok := k.Used(key); ok {
+		if leaf != l.Leaf {
+			return l, outcome.ErrForeignLeaf
+		}
+		tx, block, err := Settlement(ctx, v, address, key, l.Leg.Kind, head.Height)
+		if err != nil {
+			return l, err
+		}
+		l.State, l.Reason, l.SettledTx, l.SettledBlock = outcome.Settled, "", tx, block
+		return l, nil
+	}
+	if k.Epoch != l.Leg.Epoch {
+		l.State, l.Reason = outcome.Expired, outcome.ReasonEpochMoved
+		return l, nil
+	}
+	if headTime > l.Leg.NotAfter {
+		_, afterUsed := k.Used(midnight.UsedKey(derivation.KindExecute, l.Leg.AfterTx))
+		return expireUnused(afterUsed), nil
+	}
+	return l, nil
+}
+
+// EntryPoint is the kernel circuit a leg of kind runs.
+func EntryPoint(kind uint8) string {
+	if kind == derivation.KindControl {
+		return "control"
+	}
+	return "execute"
+}
+
+// Settlement finds the transaction that wrote used[key] on the kernel at or before finalized block head: the first
+// block whose state has the entry (binary search; block 0 holds no kernel), then, in that block's order, the first call
+// on the kernel whose state has it, which must be a call of the leg's circuit.
+func Settlement(ctx context.Context, v View, address, key [32]byte, kind uint8, head uint64) ([32]byte, uint64, error) {
+	has := func(h uint64) (bool, error) {
+		k, err := v.KernelAt(ctx, address, h)
+		if err != nil || k == nil {
+			return false, err
+		}
+		_, ok := k.Used(key)
+		return ok, nil
+	}
+	if ok, err := has(head); err != nil || !ok {
+		return [32]byte{}, 0, fmt.Errorf("mnkernel: the entry is not at block %d (%v)", head, err)
+	}
+	lo, hi := uint64(0), head
+	for hi-lo > 1 {
+		mid := lo + (hi-lo)/2
+		ok, err := has(mid)
+		if err != nil {
+			return [32]byte{}, 0, err
+		}
+		if ok {
+			hi = mid
+		} else {
+			lo = mid
+		}
+	}
+	calls, err := v.CallsAt(ctx, hi)
+	if err != nil {
+		return [32]byte{}, 0, err
+	}
+	for _, c := range calls {
+		if c.Address != address {
+			continue
+		}
+		k, err := mnstate.DecodeKernel(c.State)
+		if err != nil {
+			return [32]byte{}, 0, err
+		}
+		if _, ok := k.Used(key); !ok {
+			continue
+		}
+		if c.EntryPoint != EntryPoint(kind) {
+			return [32]byte{}, 0, fmt.Errorf("mnkernel: the entry was written by a call of %q, not %s", c.EntryPoint, EntryPoint(kind))
+		}
+		b, err := hex.DecodeString(strings.TrimPrefix(c.TxHash, "0x"))
+		if err != nil || len(b) != 32 {
+			return [32]byte{}, 0, fmt.Errorf("mnkernel: transaction hash %q", c.TxHash)
+		}
+		return [32]byte(b), hi, nil
+	}
+	return [32]byte{}, 0, fmt.Errorf("mnkernel: block %d wrote the entry, but none of its calls on the kernel did", hi)
+}
+
+// CallOf is the call relaying certified leg l with the slot signatures sigs.
+func CallOf(txHash [32]byte, l intents.LegResult, sigs [midnight.Slots]*mnjubjub.Signature) midnight.KernelCall {
+	return midnight.KernelCall{Address: l.Midnight.Payload.Address, Kind: l.Leg.Kind, DerivationVersion: derivation.Version,
+		PayloadHash: l.Leg.PayloadHash, TxHash: txHash, NotBefore: l.Leg.NotBefore, NotAfter: l.Leg.NotAfter, AfterTx: l.Leg.AfterTx,
+		Payload: l.Midnight.Payload, Slot: l.Midnight.Slot, Sigs: sigs}
+}
+
+// ObserverView is the production View: the validator's own indexer and node, each state checked genuine. Check, when
+// set, must pass once (the node serves the pinned genesis, the submitter this chain) before any read is answered; until
+// it does every read fails and is retried.
+type ObserverView struct {
+	O       *midnight.Observer
+	ChainID uint64
+	Check   func(ctx context.Context) error
+
+	mu      sync.Mutex
+	checked bool
+}
+
+func (o *ObserverView) ready(ctx context.Context) error {
+	if o.Check == nil {
+		return nil
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.checked {
+		return nil
+	}
+	if err := o.Check(ctx); err != nil {
+		return fmt.Errorf("Midnight %d is not checked yet: %w", o.ChainID, err)
+	}
+	o.checked = true
+	return nil
+}
+
+func (o *ObserverView) Head(ctx context.Context) (midnight.Block, error) {
+	if err := o.ready(ctx); err != nil {
+		return midnight.Block{}, err
+	}
+	return o.O.FinalizedHead(ctx)
+}
+
+func (o *ObserverView) KernelAt(ctx context.Context, address [32]byte, h uint64) (*mnstate.Kernel, error) {
+	if err := o.ready(ctx); err != nil {
+		return nil, err
+	}
+	st, _, err := o.O.ContractStateAt(ctx, address, h)
+	if err != nil || st == nil {
+		return nil, err
+	}
+	_, k, err := midnight.DecodeGenuineKernel(st, o.ChainID)
+	return k, err
+}
+
+func (o *ObserverView) CallsAt(ctx context.Context, h uint64) ([]midnight.BlockCall, error) {
+	if err := o.ready(ctx); err != nil {
+		return nil, err
+	}
+	calls, _, err := o.O.CallsAt(ctx, h)
+	return calls, err
+}

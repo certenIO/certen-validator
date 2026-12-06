@@ -80,6 +80,8 @@ type LegResult struct {
 	Chain   v1set.Chain
 	State   string // certifying, expired (executed_after_window) or refused
 	Reason  string
+	// Midnight is set for a certified leg on a Midnight network (Leaf is then the Midnight kernel's leaf).
+	Midnight *MidnightLeg
 }
 
 // Certified is the outcome of observing one candidate.
@@ -114,6 +116,8 @@ const MaxLaterEntries = 256
 type Observer struct {
 	Node Node
 	Set  *v1set.Set
+	// Midnight reads Midnight kernels; nil: legs on Midnight networks are ignored.
+	Midnight MidnightReader
 }
 
 // Observe certifies one candidate. A nil error with Refusal set is a final refusal; ErrTransient is not.
@@ -292,6 +296,21 @@ func (o *Observer) Observe(ctx context.Context, c Candidate) (*Certified, error)
 	}
 
 	for i, g := range res.Legs {
+		if n, ok := o.Set.ServesMidnight(g.ChainID); ok {
+			lr, err := o.midnightLeg(ctx, i, g, items[1+i], n, out.AccountID, c.TxHash)
+			if err != nil {
+				return nil, err
+			}
+			if lr == nil {
+				out.Ignored++
+				continue
+			}
+			if lr.State == StateCertifying && g.NotAfter <= out.T+o.Set.CertificationMargin {
+				lr.State, lr.Reason = StateExpired, ReasonExecutedAfterWindow
+			}
+			out.Legs = append(out.Legs, *lr)
+			continue
+		}
 		ch, ok := o.Set.Serves(g.ChainID)
 		if !ok {
 			out.Ignored++
