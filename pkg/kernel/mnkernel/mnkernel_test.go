@@ -36,15 +36,24 @@ type fakeView struct {
 	notReal  bool
 	entry    string // the entry point CallsAt reports
 	kernelAt int
+	// base shifts the fixture's history: its block b is block base+b here.
+	base uint64
+	// upgradableTo: below it (above base+10) the contract reads as upgradable, as between a kernel's deployment and
+	// the replacement of its maintenance authority.
+	upgradableTo uint64
 }
 
 func (f *fakeView) Head(context.Context) (midnight.Block, error) { return f.head, nil }
 
 func (f *fakeView) KernelAt(_ context.Context, a [32]byte, h uint64) (*mnstate.Kernel, error) {
 	f.kernelAt++
-	if f.notReal {
+	if f.notReal || (h >= f.base+10 && h < f.upgradableTo) {
 		return nil, fmt.Errorf("%w: upgradable", midnight.ErrNotGenuine)
 	}
+	if h < f.base {
+		return nil, nil
+	}
+	h -= f.base
 	if a != f.addr || h < 10 || len(f.raw) == 0 {
 		return nil, nil
 	}
@@ -56,6 +65,10 @@ func (f *fakeView) KernelAt(_ context.Context, a [32]byte, h uint64) (*mnstate.K
 }
 
 func (f *fakeView) CallsAt(_ context.Context, h uint64) ([]midnight.BlockCall, error) {
+	if h < f.base {
+		return nil, nil
+	}
+	h -= f.base
 	if h%10 != 0 || h < 10 || int(h/10) > len(f.raw) {
 		return nil, nil
 	}
@@ -114,6 +127,55 @@ func TestALegSettlesOnTheCallThatUsedIt(t *testing.T) {
 	v.kernelAt = 0
 	if again, _ := Evaluate(context.Background(), v, got, v.addr, midnight.Block{Height: 50, TimeMillis: nowMs}); again != got || v.kernelAt != 0 {
 		t.Fatal("a settled leg was read again")
+	}
+}
+
+// A leg read soon after it settled is found by stepping back from the head: the reads grow with how long ago it
+// settled, not with the chain's height (Preview 2026-12-06: a search from block 0, on all seven validators of one
+// host, was refused by the public node with HTTP 403).
+func TestASettlementIsFoundNearTheHeadInAFewReads(t *testing.T) {
+	v, s := load(t)
+	v.base = 429_000
+	leaf := h32(s.States[1].Ledger.Used[s.UsedKeys["execute1"]])
+	got, err := Evaluate(context.Background(), v, leg(1, leaf), v.addr, midnight.Block{Height: v.base + 40, TimeMillis: nowMs})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.State != outcome.Settled || got.SettledBlock != v.base+20 || got.SettledTx != h32(fmt.Sprintf("%064x", 20)) {
+		t.Fatalf("%s at %d tx %x", got.State, got.SettledBlock, got.SettledTx)
+	}
+	if v.kernelAt > 12 {
+		t.Fatalf("%d reads for a settlement 20 blocks back", v.kernelAt)
+	}
+}
+
+// Between a kernel's deployment and the replacement of its maintenance authority the contract reads as upgradable
+// (Preview 2026-12-06: a search landing there left a settled leg open with "not genuine"). Those blocks hold no
+// entry; an entry first seen right after them is not a settlement.
+func TestTheBlocksBeforeTheKernelWasImmutableHoldNoSettlement(t *testing.T) {
+	v, s := load(t)
+	leaf := h32(s.States[1].Ledger.Used[s.UsedKeys["execute1"]])
+	// Upgradable at blocks 10 to 17; the entry is written at 20.
+	v.upgradableTo = 18
+	for _, head := range []uint64{21, 25, 40, 1000} {
+		got, err := Evaluate(context.Background(), v, leg(1, leaf), v.addr, midnight.Block{Height: head, TimeMillis: nowMs})
+		if err != nil {
+			t.Fatalf("head %d: %v", head, err)
+		}
+		if got.State != outcome.Settled || got.SettledBlock != 20 {
+			t.Fatalf("head %d: %s at %d", head, got.State, got.SettledBlock)
+		}
+	}
+	// Upgradable up to block 29: the entry first shows at 30, right after; the calls there do not count.
+	v.upgradableTo = 30
+	got, err := Evaluate(context.Background(), v, leg(1, leaf), v.addr, midnight.Block{Height: 40, TimeMillis: nowMs})
+	if err == nil || got.State == outcome.Settled {
+		t.Fatalf("an entry first seen after upgradable blocks settled: %s %v", got.State, err)
+	}
+	// At the head itself a kernel that is not genuine is still refused (ErrNotGenuineNow).
+	v.upgradableTo = 41
+	if _, err := Evaluate(context.Background(), v, leg(1, leaf), v.addr, midnight.Block{Height: 40, TimeMillis: nowMs}); !errors.Is(err, ErrNotGenuineNow) {
+		t.Fatalf("not genuine at the head: %v", err)
 	}
 }
 

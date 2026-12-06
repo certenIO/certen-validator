@@ -22,6 +22,8 @@ import (
 type countingChain struct {
 	fin       atomic.Uint64
 	nodeCalls atomic.Int64
+	// written: when set, the contract exists and its state as of any height at or above written was written there.
+	written atomic.Uint64
 }
 
 func hashOf(h uint64) string { return fmt.Sprintf("%064x", h*0x1001) }
@@ -37,7 +39,12 @@ func (c *countingChain) view(t *testing.T, now *time.Time) *ObserverView {
 		fin := c.fin.Load()
 		switch {
 		case strings.Contains(req.Query, "contract("):
-			w.Write([]byte(`{"data":{"contract":null}}`))
+			at := c.written.Load()
+			if h := uint64(req.Variables["h"].(float64)); at == 0 || h < at {
+				w.Write([]byte(`{"data":{"contract":null}}`))
+				return
+			}
+			fmt.Fprintf(w, `{"data":{"contract":{"state":"00","stateAt":{"height":%d,"hash":"%s"}}}}`, at, hashOf(at))
 		case strings.Contains(req.Query, "transactions"):
 			h := uint64(req.Variables["h"].(float64))
 			fmt.Fprintf(w, `{"data":{"block":{"hash":"%s","transactions":[]}}}`, hashOf(h))
@@ -109,8 +116,8 @@ func TestTheViewAsksTheNodeOnlyWhatCorrectnessNeeds(t *testing.T) {
 		t.Fatalf("no contract: %v %v", k, err)
 	}
 	afterKernel := c.nodeCalls.Load()
-	if afterKernel-headCost != 1 {
-		t.Fatalf("a kernel read at the head cost %d node requests; it needs only the block's hash", afterKernel-headCost)
+	if afterKernel-headCost != 0 {
+		t.Fatalf("a kernel read at the head cost %d node requests; the head's block was checked when the head was read", afterKernel-headCost)
 	}
 	if _, err := v.CallsAt(ctx, 99); err != nil {
 		t.Fatal(err)
@@ -149,5 +156,43 @@ func TestTheViewAsksTheNodeOnlyWhatCorrectnessNeeds(t *testing.T) {
 	now = now.Add(HeadTTL)
 	if h, err := v.Head(ctx); err != nil || h.Height != 101 {
 		t.Fatalf("the head moved backwards: %+v %v", h, err)
+	}
+}
+
+// A search over a contract's history reads its state at many heights, all written by the same few blocks: each
+// finalized block is checked against the node once, the block that wrote the state included.
+func TestEachFinalizedBlockIsAskedOfTheNodeOnce(t *testing.T) {
+	ctx := context.Background()
+	now := time.Unix(1_800_000_000, 0)
+	c := &countingChain{}
+	c.fin.Store(1000)
+	c.written.Store(40)
+	v := c.view(t, &now)
+	head, err := v.O.FinalizedHead(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := c.nodeCalls.Load()
+	for h := uint64(50); h < 60; h++ {
+		st, blk, err := v.O.ContractStateAtHead(ctx, [32]byte{0xf1}, h, head)
+		if err != nil || len(st) != 1 || blk.Height != h || blk.Hash != hashOf(h) {
+			t.Fatalf("height %d: %x %+v %v", h, st, blk, err)
+		}
+	}
+	// Ten heights and the one block that wrote their state: eleven requests, not twenty.
+	if n := c.nodeCalls.Load() - start; n != 11 {
+		t.Fatalf("%d node requests", n)
+	}
+	for h := uint64(50); h < 60; h++ {
+		if _, _, err := v.O.ContractStateAtHead(ctx, [32]byte{0xf1}, h, head); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := c.nodeCalls.Load() - start; n != 11 {
+		t.Fatalf("a finalized block was asked of the node again: %d", n)
+	}
+	// A height past the head is still refused, and a block not yet final is never remembered.
+	if _, _, err := v.O.ContractStateAtHead(ctx, [32]byte{0xf1}, 1001, head); err == nil {
+		t.Fatal("a height past the head was answered")
 	}
 }

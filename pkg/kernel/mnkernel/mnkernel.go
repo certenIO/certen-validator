@@ -139,8 +139,16 @@ func EntryPoint(kind uint8) string {
 // block whose state has the entry (binary search; block 0 holds no kernel), then, in that block's order, the first call
 // on the kernel whose state has it, which must be a call of the leg's circuit.
 func Settlement(ctx context.Context, v View, address, key [32]byte, kind uint8, head uint64) ([32]byte, uint64, error) {
+	// upgradable holds the heights below head at which the contract read as not genuine: a kernel is deployed with the
+	// deploying key as its maintenance committee, which a second transaction replaces by an empty one (deploy/kernel.mjs),
+	// so the blocks between the two read as upgradable. No entry is there, and the search counts them as absent.
+	upgradable := map[uint64]bool{}
 	has := func(h uint64) (bool, error) {
 		k, err := v.KernelAt(ctx, address, h)
+		if errors.Is(err, midnight.ErrNotGenuine) && h < head {
+			upgradable[h] = true
+			return false, nil
+		}
 		if err != nil || k == nil {
 			return false, err
 		}
@@ -150,7 +158,21 @@ func Settlement(ctx context.Context, v View, address, key [32]byte, kind uint8, 
 	if ok, err := has(head); err != nil || !ok {
 		return [32]byte{}, 0, fmt.Errorf("mnkernel: the entry is not at block %d (%v)", head, err)
 	}
+	// Step back from head by 1, 2, 4, ... blocks to a block without the entry, then halve: a leg read soon after it
+	// settled costs about twice the log of how long ago, not the log of the chain's height (each read asks the node;
+	// Preview 2026-12-06: a search from block 0 by seven validators on one host was refused with HTTP 403).
 	lo, hi := uint64(0), head
+	for step := uint64(1); step < head; step *= 2 {
+		ok, err := has(head - step)
+		if err != nil {
+			return [32]byte{}, 0, err
+		}
+		if !ok {
+			lo = head - step
+			break
+		}
+		hi = head - step
+	}
 	for hi-lo > 1 {
 		mid := lo + (hi-lo)/2
 		ok, err := has(mid)
@@ -162,6 +184,11 @@ func Settlement(ctx context.Context, v View, address, key [32]byte, kind uint8, 
 		} else {
 			lo = mid
 		}
+	}
+	// The entry first shows at hi. If the contract was upgradable at hi-1, the circuits that ran in block hi are not
+	// known to be the kernel's: whatever wrote the entry there is not a settlement.
+	if upgradable[hi-1] {
+		return [32]byte{}, 0, fmt.Errorf("mnkernel: the entry first shows at block %d, and at block %d the contract was upgradable", hi, hi-1)
 	}
 	calls, err := v.CallsAt(ctx, hi)
 	if err != nil {
