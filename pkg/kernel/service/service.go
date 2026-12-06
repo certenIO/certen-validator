@@ -41,7 +41,15 @@ type Store interface {
 	LegsOf(ctx context.Context, txHash [32]byte) ([]outcome.LegRecord, error)
 	// InFlight is relayer's latest "sent" attempt on the leg with no later outcome for the same EVM transaction.
 	InFlight(ctx context.Context, txHash [32]byte, legIndex int, relayer string) ([32]byte, bool, error)
+	// SaveCandidate records a recognized intent before it is certified; CandidateCertified marks its legs stored;
+	// WaitingCandidates are those never certified (Resume queues them: discovery does not see their blocks again).
+	SaveCandidate(ctx context.Context, txHash [32]byte, principal string) error
+	CandidateCertified(ctx context.Context, txHash [32]byte) error
+	WaitingCandidates(ctx context.Context, limit int) ([]outcome.Candidate, error)
 }
+
+// candidateWrite bounds the write of a recognized intent's candidate row, which discovery waits for.
+const candidateWrite = 5 * time.Second
 
 // Config wires a service.
 type Config struct {
@@ -83,6 +91,7 @@ type pendingCand struct {
 	c        intents.Candidate
 	notUntil time.Time
 	tries    int
+	unsaved  bool // its candidate row is not written yet
 }
 
 type legWork struct {
@@ -158,7 +167,9 @@ func New(cfg Config) (*Service, error) {
 	}, nil
 }
 
-// OnEntries is discovery's hook: it never blocks and never fails discovery.
+// OnEntries is discovery's hook: it never fails discovery. Each recognized intent's candidate row is written before
+// it returns (bounded by candidateWrite), so that discovery's watermark never passes an intent a restart could lose; a
+// row that could not be written is written again before the intent is certified.
 func (s *Service) OnEntries(entries []intents.Entry) {
 	added := 0
 	for _, e := range entries {
@@ -166,8 +177,13 @@ func (s *Service) OnEntries(entries []intents.Entry) {
 		if !ok || !s.dedup.First(c.TxHash) {
 			continue
 		}
+		p := pendingCand{c: *c}
+		if err := s.saveCandidate(c.TxHash, c.Principal); err != nil {
+			s.cfg.Logger.Printf("[KERNEL] %x: %v (written again before it is certified)", c.TxHash[:8], err)
+			p.unsaved = true
+		}
 		s.mu.Lock()
-		s.pending = append(s.pending, pendingCand{c: *c})
+		s.pending = append(s.pending, p)
 		s.mu.Unlock()
 		added++
 	}
@@ -195,8 +211,17 @@ func (s *Service) Run(ctx context.Context) {
 	}
 }
 
-// Resume reloads open legs after a restart and queues their transactions for certification again (the payload and
-// the leaf are re-derived from the node, never taken from storage).
+func (s *Service) saveCandidate(txHash [32]byte, principal string) error {
+	if s.cfg.Store == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), candidateWrite)
+	defer cancel()
+	return s.cfg.Store.SaveCandidate(ctx, txHash, principal)
+}
+
+// Resume reloads open legs, and the recognized intents never certified, after a restart and queues their transactions
+// for certification again (the payload and the leaf are re-derived from the node, never taken from storage).
 func (s *Service) Resume(ctx context.Context) error {
 	if s.cfg.Store == nil || s.cfg.Route == nil {
 		return nil
@@ -205,17 +230,26 @@ func (s *Service) Resume(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	waiting, err := s.cfg.Store.WaitingCandidates(ctx, 10_000)
+	if err != nil {
+		return err
+	}
+	queue := make([]outcome.Candidate, 0, len(legs)+len(waiting))
 	for _, l := range legs {
-		if !s.dedup.First(l.TxHash) {
+		queue = append(queue, outcome.Candidate{TxHash: l.TxHash, Principal: l.Principal})
+	}
+	queue = append(queue, waiting...)
+	for _, q := range queue {
+		if !s.dedup.First(q.TxHash) {
 			continue
 		}
-		part, err := s.cfg.Route(ctx, l.Principal)
+		part, err := s.cfg.Route(ctx, q.Principal)
 		if err != nil {
-			s.dedup.Forget(l.TxHash)
+			s.dedup.Forget(q.TxHash)
 			continue
 		}
 		s.mu.Lock()
-		s.pending = append(s.pending, pendingCand{c: intents.Candidate{TxHash: l.TxHash, Principal: l.Principal, Partition: part}})
+		s.pending = append(s.pending, pendingCand{c: intents.Candidate{TxHash: q.TxHash, Principal: q.Principal, Partition: part}})
 		s.mu.Unlock()
 	}
 	return nil
@@ -238,7 +272,20 @@ func (s *Service) drain(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		if err := s.certify(ctx, p.c); err != nil {
+		if p.unsaved {
+			if err := s.saveCandidate(p.c.TxHash, p.c.Principal); err == nil {
+				p.unsaved = false
+			}
+		}
+		err := s.certify(ctx, p.c)
+		if err == nil && s.cfg.Store != nil {
+			// Its legs are stored (or it has none this validator serves): Resume needs the candidate no more. A failed
+			// mark only means a restart certifies it again, which changes nothing stored.
+			if merr := s.cfg.Store.CandidateCertified(ctx, p.c.TxHash); merr != nil {
+				s.cfg.Logger.Printf("[KERNEL] %x: %v", p.c.TxHash[:8], merr)
+			}
+		}
+		if err != nil {
 			p.tries++
 			p.notUntil = time.Now().Add(s.cfg.RetryAfter * time.Duration(min(p.tries, 20)))
 			s.cfg.Logger.Printf("[KERNEL] %x: %v (retry %d)", p.c.TxHash[:8], err, p.tries)
