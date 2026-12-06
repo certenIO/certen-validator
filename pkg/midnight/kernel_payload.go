@@ -104,6 +104,12 @@ func DecodeKernelPayload(item []byte, kind uint8, kernel20 [20]byte, network uin
 		if pay.Tag == PaymentShielded && pay.Recipient.Contract {
 			return nil, payloadErr("a shielded payment names no recipient kind")
 		}
+		// Midnight credits a contract's unshielded balance only when that contract's own circuit receives the tokens
+		// in the same transaction, which a kernel call alone never does: the ledger refuses every such execute
+		// (midnight repo deploy/account-e2e.mjs; the account lane refuses them at admission the same way).
+		if pay.Recipient.Contract {
+			return nil, payloadErr("an unshielded payment to a contract cannot execute on Midnight")
+		}
 		if err := pay.Check(); err != nil {
 			return nil, payloadErr("%v", err)
 		}

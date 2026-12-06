@@ -36,7 +36,7 @@ func kernelCallBodies(t *testing.T) map[string]any {
 	}
 	calls := map[string]KernelCall{
 		"executeUnshielded": leg(KindExecute, &KernelPayload{Address: addr, Kind: KindExecute, Payment: &Payment{Tag: PaymentUnshielded,
-			Color: [32]byte{1}, Amount: big.NewInt(1250000), Recipient: Recipient{Contract: true, Address: [32]byte{0x77}}}}),
+			Color: [32]byte{1}, Amount: big.NewInt(1250000), Recipient: Recipient{Address: [32]byte{0x77}}}}),
 		"executeShielded": leg(KindExecute, &KernelPayload{Address: addr, Kind: KindExecute, Payment: &Payment{Tag: PaymentShielded,
 			Color: [32]byte{2}, Amount: big.NewInt(5), CoinKey: [32]byte{3}, EncKey: [32]byte{4}}}),
 		"controlAdd": leg(KindControl, &KernelPayload{Address: addr, Kind: KindControl, Added: rec, Control: &ControlBody{Salt: [32]byte{5},
