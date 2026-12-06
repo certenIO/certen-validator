@@ -120,11 +120,32 @@ func (e *Eth) call(ctx context.Context, kernel [20]byte, block uint64, method st
 		return nil, err
 	}
 	t := common.Address(kernel)
-	out, err := e.Client.CallContract(ctx, ethereum.CallMsg{To: &t, Data: data}, new(big.Int).SetUint64(block))
+	at := new(big.Int).SetUint64(block)
+	out, err := e.Client.CallContract(ctx, ethereum.CallMsg{To: &t, Data: data}, at)
 	if err != nil {
 		return nil, err
 	}
+	if len(out) == 0 {
+		// A call to an address without code returns nothing; the kernel always returns its value.
+		code, err := e.Client.CodeAt(ctx, t, at)
+		if err != nil {
+			return nil, err
+		}
+		if len(code) == 0 {
+			return nil, fmt.Errorf("%s at block %d: %w", method, block, outcome.ErrNoCode)
+		}
+		return nil, fmt.Errorf("%s at block %d returned no data", method, block)
+	}
 	return KernelABI.Unpack(method, out)
+}
+
+// HasCode reports whether the address holds a contract at the latest block.
+func (e *Eth) HasCode(ctx context.Context, to [20]byte) (bool, error) {
+	code, err := e.Client.CodeAt(ctx, common.Address(to), nil)
+	if err != nil {
+		return false, err
+	}
+	return len(code) > 0, nil
 }
 
 func (e *Eth) IsUsed(ctx context.Context, kernel [20]byte, kind uint8, txHash [32]byte, block uint64) (bool, error) {
