@@ -468,6 +468,12 @@ func (o *Observer) ContractStateAt(ctx context.Context, address [32]byte, h uint
 	if err != nil {
 		return nil, Block{}, err
 	}
+	return o.ContractStateAtHead(ctx, address, h, head)
+}
+
+// ContractStateAtHead is ContractStateAt against a finalized head the caller already read (FinalizedHead): a reader
+// asking for several heights in one pass reads the head once rather than once per height (three node calls each).
+func (o *Observer) ContractStateAtHead(ctx context.Context, address [32]byte, h uint64, head Block) ([]byte, Block, error) {
 	blk, err := o.finalizedBlock(ctx, h, head.Height)
 	if err != nil {
 		return nil, Block{}, err
@@ -528,6 +534,11 @@ func (o *Observer) CallsAt(ctx context.Context, h uint64) ([]BlockCall, Block, e
 	if err != nil {
 		return nil, Block{}, err
 	}
+	return o.CallsAtHead(ctx, h, head)
+}
+
+// CallsAtHead is CallsAt against a finalized head the caller already read (FinalizedHead).
+func (o *Observer) CallsAtHead(ctx context.Context, h uint64, head Block) ([]BlockCall, Block, error) {
 	blk, err := o.finalizedBlock(ctx, h, head.Height)
 	if err != nil {
 		return nil, Block{}, err

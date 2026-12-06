@@ -11,7 +11,7 @@ import (
 	"github.com/certen/independant-validator/pkg/midnight/mnstate"
 )
 
-// KernelVerifierKeys pins the kernel release (midnight/contracts/certen_kernel.compact, draft 1): SHA-256 of each
+// KernelVerifierKeys pins the kernel release (midnight/contracts/certen_kernel.compact, draft 2: the shielded branch of execute sends 0 on an unshielded payment): SHA-256 of each
 // operation's tagged verifier key as `compact compile` 0.36.0 writes it (midnight/scripts/compile-kernel.sh,
 // contracts/managed/certen_kernel/keys/<op>.verifier, copied to testdata/kernel-keys). deposit is the account's own
 // deposit circuit, byte for byte.
@@ -19,7 +19,7 @@ var KernelVerifierKeys = map[string]string{
 	"control":         "ce5d64b9556511a16ef01e19c879ad85ea2a75a8355ac1de39ac43bad0c4737b",
 	"deposit":         "f22102ffe64fee908f6fdeafeea611f984897ded404884093acc222520ca16f4",
 	"depositShielded": "d398ad2cc84f5675a13237d0a83fc9ebf00d92705b4a39a30aae451f32ea3e8d",
-	"execute":         "c355a4ec579048eb536e2c0bc5b8562fab47aba5159253ca14dd53d08da8a249",
+	"execute":         "b537f2280b1379dc667cabc048f205d7f5751d37bd0a7ba09db93f2b387cb15b",
 }
 
 // CheckGenuineKernel refuses a contract unless it is the pinned kernel release (exactly its operations and verifier
