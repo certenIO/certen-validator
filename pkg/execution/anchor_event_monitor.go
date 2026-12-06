@@ -173,7 +173,7 @@ func (m *AnchorEventMonitor) readAnchorEvents(ctx context.Context, chainID int64
 		return nil
 	})
 	if err != nil && ctx.Err() == nil {
-		m.Logf("⚠️ [ANCHOR-EVENTS] chain %d: unreadable from block %d on every provider, retrying: %v", chainID, from, ethrpc.RedactError(err))
+		m.Logf("⚠️ [ANCHOR-EVENTS] chain %d: unreadable from block %d, retrying: %v", chainID, from, ethrpc.RedactError(err))
 	}
 	return from
 }
