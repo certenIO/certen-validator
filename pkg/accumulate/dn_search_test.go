@@ -35,6 +35,8 @@ type dnFake struct {
 	shortPage       bool
 	notAnAnchor     bool
 	blockQueries    []string
+	// bvn2Entries, when set, replaces BVN2 600's entries (dn_search_kernel_test.go).
+	bvn2Entries []map[string]interface{}
 }
 
 func (f *dnFake) entry(account string, i int, intent bool) map[string]interface{} {
@@ -69,6 +71,9 @@ func (f *dnFake) block(scope string, minor int64, start, count int) (map[string]
 		total, mk = 12, func(i int) map[string]interface{} { return f.entry("acc://user.acme/data", i, i == 11) }
 	case scope == "acc://bvn-bvn2.acme/ledger" && minor == bvn2Block:
 		total, mk = 2, func(i int) map[string]interface{} { return f.entry("acc://other.acme/data", i, false) }
+		if f.bvn2Entries != nil {
+			total, mk = len(f.bvn2Entries), func(i int) map[string]interface{} { return f.bvn2Entries[i] }
+		}
 	default:
 		return nil, &V3APIError{Code: v3NotFound, Message: "cannot locate ledger for block"}
 	}

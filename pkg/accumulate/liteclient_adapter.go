@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/certen/independant-validator/accumulate-lite-client-2/liteclient/api"
+	"github.com/certen/independant-validator/pkg/kernel/kformat"
 )
 
 // LiteClientAdapter wraps the Accumulate lite client for our validator service
@@ -288,7 +289,19 @@ func (l *LiteClientAdapter) SearchCertenTransactions(ctx context.Context, blockH
 	}
 	tapKernelEntries(block.Entries) // kernel intents (kernel_hooks.go); reads only, legacy filtering below unchanged
 	var txs []*CertenTransaction
+	kernelSeen := map[[32]byte]bool{}
+	kernelTxs := 0
 	for _, entry := range block.Entries {
+		// A kernel-format intent (item 0 is a derivation index) is never a CERTEN four-blob intent, whatever its memo:
+		// it is classified first and returned marked (Kernel set) for discovery to record, never parsed as blobs.
+		if k, ok := kformat.ClassifyRecord(entry.Data); ok {
+			if k.OnMainChain && k.TxHashHex() != "" && !kernelSeen[k.TxHash] {
+				kernelSeen[k.TxHash] = true
+				txs = append(txs, l.kernelTransaction(entry, block, dn, k))
+				kernelTxs++
+			}
+			continue
+		}
 		if !l.isCertenTransaction(entry) {
 			continue
 		}
@@ -296,10 +309,34 @@ func (l *LiteClientAdapter) SearchCertenTransactions(ctx context.Context, blockH
 			txs = append(txs, certenTx)
 		}
 	}
-	if len(txs) > 0 {
-		log.Printf("🎯 [CERTEN-SEARCH] DN block %d: found %d CERTEN transactions in %d anchored blocks", blockHeight, len(txs), len(anchored))
+	if n := len(txs) - kernelTxs; n > 0 {
+		log.Printf("🎯 [CERTEN-SEARCH] DN block %d: found %d CERTEN transactions in %d anchored blocks", blockHeight, n, len(anchored))
+	}
+	if kernelTxs > 0 {
+		log.Printf("[KERNEL-INTENT] DN block %d: found %d kernel-format intents (not CERTEN four-blob intents)", blockHeight, kernelTxs)
 	}
 	return txs, nil
+}
+
+// kernelTransaction is the CertenTransaction of a kernel-format intent: located like any other (DN block, BVN and its
+// block, time), Kernel set, IntentData empty. Discovery records it as a kernel intent and never converts it.
+func (l *LiteClientAdapter) kernelTransaction(entry BlockEntry, block *MinorBlock, partition string, k *kformat.Intent) *CertenTransaction {
+	tx := &CertenTransaction{
+		Hash:            k.TxHashHex(),
+		AccountURL:      k.Principal,
+		BlockHeight:     block.Height,
+		Partition:       partition,
+		Timestamp:       entry.PartitionTime,
+		RawTx:           entry.Data,
+		IntentData:      map[string]interface{}{},
+		TransactionType: "kernelIntent",
+		Kernel:          k,
+	}
+	if bvn := BVNNameOf(entry.Partition); bvn != "" {
+		tx.ProofPartition = bvn
+		tx.ProofBlockIndex = entry.PartitionBlock
+	}
+	return tx
 }
 
 // v3NotFound is the v3 API's not-found error code.
@@ -372,6 +409,10 @@ type CertenTransaction struct {
 	// L1-L3 proof is built on that BVN (RB4-F46). Empty when the entry was not read from a BVN.
 	ProofPartition  string `json:"proof_partition,omitempty"`
 	ProofBlockIndex int64  `json:"proof_block_index,omitempty"`
+	// Kernel is set when the transaction is a kernel-format intent (pkg/kernel/kformat, DERIVATION_V1), not a CERTEN
+	// four-blob intent. Such a transaction is returned so discovery can record it as a kernel intent and hand it to
+	// the archive; it is never converted to a CERTEN intent and never enters consensus by this path.
+	Kernel *kformat.Intent `json:"-"`
 }
 
 // BVNNameOf reads a BVN's partition name from its partition URL, acc://bvn-<ID>.acme -> lower(<ID>), exactly.
