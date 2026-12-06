@@ -78,6 +78,10 @@ func (h *PeerHandler) Handle(ctx context.Context, req *Request) *Response {
 			return resp
 		}
 		p, err := h.Signer.SignLeg(txHash, l)
+		if errors.Is(err, ErrNotInRecord) {
+			resp.Code, resp.Error = CodeNoKey, err.Error()
+			return resp
+		}
 		if err != nil {
 			resp.Code, resp.Error = CodeNotCertified, err.Error()
 			return resp

@@ -17,6 +17,7 @@ import (
 
 	"github.com/certen/independant-validator/pkg/kernel/attest"
 	"github.com/certen/independant-validator/pkg/kernel/intents"
+	"github.com/certen/independant-validator/pkg/kernel/mnkernel"
 	"github.com/certen/independant-validator/pkg/kernel/outcome"
 	"github.com/certen/independant-validator/pkg/kernel/relay"
 	"github.com/certen/independant-validator/pkg/kernel/v1set"
@@ -47,17 +48,21 @@ type Config struct {
 	Set      *v1set.Set
 	Observer attest.Certifier // intents.Observer in production
 	// Route names the partition an account routes to (intents.V3Node.RoutePartition); used by Resume.
-	Route      func(ctx context.Context, account string) (string, error)
-	Signer     *attest.Signer // nil: certify and record, never sign or relay
-	Peers      []string
-	HTTP       *http.Client
-	Store      Store
-	Chains     map[string]Chain // by decimal chain id; a chain without an entry is certified but not relayed
-	Roster     []string
-	Me         string
-	Logger     *log.Logger
-	TickEvery  time.Duration
-	RetryAfter time.Duration
+	Route  func(ctx context.Context, account string) (string, error)
+	Signer *attest.Signer // nil: certify and record, never sign or relay
+	Peers  []string
+	HTTP   *http.Client
+	Store  Store
+	Chains map[string]Chain // by decimal chain id; a chain without an entry is certified but not relayed
+	// Midnight are the Midnight networks read and relayed on (a network without an entry is certified, not relayed).
+	Midnight mnkernel.Chains
+	// MidnightRelayTimeout bounds one relay through the submitter (proving and finality); default 20 minutes.
+	MidnightRelayTimeout time.Duration
+	Roster               []string
+	Me                   string
+	Logger               *log.Logger
+	TickEvery            time.Duration
+	RetryAfter           time.Duration
 }
 
 // Service is the running pipeline.
@@ -99,6 +104,8 @@ type legWork struct {
 	readAfter    time.Time
 	// evaluatedAt is the finalized block the outcome was last read at (0: not yet read).
 	evaluatedAt uint64
+	// mnPending is a Midnight relay still running (its answer arrives here).
+	mnPending chan mnRelay
 }
 
 func backoff(n int, first, max time.Duration) time.Duration {
@@ -389,6 +396,9 @@ func (p pinned) Finalized(context.Context) (uint64, uint64, error) {
 
 // step advances one open leg: read the outcome, follow an attempt in flight, or collect signatures and relay.
 func (s *Service) step(ctx context.Context, k attest.LegKey, w *legWork, fins map[string]finRead) error {
+	if w.leg.Midnight != nil {
+		return s.stepMidnight(ctx, k, w, fins)
+	}
 	id := w.leg.Chain.ChainID.String()
 	ch, ok := s.cfg.Chains[id]
 	if !ok {

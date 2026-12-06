@@ -18,6 +18,8 @@ import (
 
 	"github.com/certen/independant-validator/pkg/kernel/derivation"
 	"github.com/certen/independant-validator/pkg/kernel/kernelsign"
+	"github.com/certen/independant-validator/pkg/midnight"
+	"github.com/certen/independant-validator/pkg/supportedchains"
 	"golang.org/x/crypto/sha3"
 )
 
@@ -42,7 +44,10 @@ type File struct {
 	Validators []FileValidator `json:"validators"`
 	// Chains this set has a VerifierV1 on.
 	Chains []FileChain `json:"chains"`
-	// Kernels names the data accounts of kernels this validator watches (discovery does not depend on the memo).
+	// Midnight networks this set serves with a kernel verifier record (MIDNIGHT-KERNEL.md 3).
+	Midnight []FileMidnight `json:"midnight,omitempty"`
+	// Kernels names the data accounts of kernels this validator watches (discovery does not depend on the memo). A
+	// Midnight kernel is named by its full 32-byte address.
 	Kernels []FileKernel `json:"kernels"`
 	// CertificationMarginSeconds (default 120) and RelayGraceSeconds (default 600).
 	CertificationMarginSeconds uint64 `json:"certificationMarginSeconds,omitempty"`
@@ -62,6 +67,20 @@ type FileChain struct {
 	// RPCEnv names the environment variable holding this chain's RPC URL for relaying and outcome reads. The URL
 	// itself never sits in the set file.
 	RPCEnv string `json:"rpcEnv,omitempty"`
+}
+
+// FileMidnight is one Midnight network's kernel verifier record: the validators in slot order (at most eight), their
+// JubJub keys (pkg/midnight PointHex) and powers, and the threshold.
+type FileMidnight struct {
+	ChainID    string                  `json:"chainId"` // decimal; a Midnight network of pkg/supportedchains
+	Validators []FileMidnightValidator `json:"validators"`
+	Threshold  uint32                  `json:"threshold"`
+}
+
+type FileMidnightValidator struct {
+	ID        string `json:"id"`
+	PublicKey string `json:"publicKey"`
+	Power     uint16 `json:"power"`
 }
 
 type FileKernel struct {
@@ -85,10 +104,32 @@ type Chain struct {
 	RPCEnv   string
 }
 
+// MidnightNetwork is one Midnight network's kernel verifier record (MIDNIGHT-KERNEL.md 3.1).
+type MidnightNetwork struct {
+	ChainID  *big.Int
+	Record   midnight.VerifierRecord
+	RecordID [32]byte
+	// Members are the validator ids of the record's slots ("" for an empty slot).
+	Members [midnight.Slots]string
+}
+
+// Slot is the record slot of validator id, or -1.
+func (m MidnightNetwork) Slot(id string) int {
+	for i, v := range m.Members {
+		if v != "" && v == id {
+			return i
+		}
+	}
+	return -1
+}
+
 // Kernel names one kernel and its two data accounts.
 type Kernel struct {
-	ChainID   *big.Int
-	Kernel    [20]byte
+	ChainID *big.Int
+	// Kernel is the index's kernel word: the EVM address, or the last 20 bytes of a Midnight kernel's address.
+	Kernel [20]byte
+	// Address is a Midnight kernel's full address (zero for an EVM kernel).
+	Address   [32]byte
 	Principal string
 	Control   string
 }
@@ -100,6 +141,7 @@ type Set struct {
 	Validators            []Validator
 	TotalPower            uint64
 	Chains                map[string]Chain // by decimal chain id
+	Midnight              map[string]MidnightNetwork
 	Kernels               []Kernel
 	CertificationMargin   uint64
 	RelayGrace            uint64
@@ -124,7 +166,7 @@ func Parse(raw []byte) (*Set, error) {
 	if err := dec.Decode(&f); err != nil {
 		return nil, fmt.Errorf("kernel V1 set file: %w", err)
 	}
-	s := &Set{AccumulateNetworkName: f.AccumulateNetworkName, Chains: map[string]Chain{}}
+	s := &Set{AccumulateNetworkName: f.AccumulateNetworkName, Chains: map[string]Chain{}, Midnight: map[string]MidnightNetwork{}}
 	nb, err := hex32(f.Network)
 	if err != nil || nb == ([32]byte{}) {
 		return nil, fmt.Errorf("kernel V1 set: network must be 32 non-zero bytes")
@@ -172,7 +214,7 @@ func Parse(raw []byte) (*Set, error) {
 		s.Validators = append(s.Validators, Validator{ID: v.ID, Key: key, Power: v.Power})
 		s.TotalPower += v.Power
 	}
-	if len(f.Chains) == 0 {
+	if len(f.Chains) == 0 && len(f.Midnight) == 0 {
 		return nil, errors.New("kernel V1 set: no chains")
 	}
 	for _, c := range f.Chains {
@@ -189,13 +231,33 @@ func Parse(raw []byte) (*Set, error) {
 		}
 		s.Chains[id.String()] = Chain{ChainID: id, Verifier: va, RPCEnv: c.RPCEnv}
 	}
+	for _, m := range f.Midnight {
+		n, err := parseMidnight(m)
+		if err != nil {
+			return nil, err
+		}
+		if _, dup := s.Midnight[n.ChainID.String()]; dup {
+			return nil, fmt.Errorf("kernel V1 set: Midnight network %s listed twice", n.ChainID)
+		}
+		if _, dup := s.Chains[n.ChainID.String()]; dup {
+			return nil, fmt.Errorf("kernel V1 set: chain %s is listed as EVM and Midnight", n.ChainID)
+		}
+		s.Midnight[n.ChainID.String()] = n
+	}
 	for _, k := range f.Kernels {
 		id, ok := new(big.Int).SetString(k.ChainID, 10)
 		if !ok || id.Sign() <= 0 {
 			return nil, fmt.Errorf("kernel V1 set: kernel chain id %q", k.ChainID)
 		}
-		ka, err := hexAddr(k.Kernel)
-		if err != nil {
+		var ka [20]byte
+		var full [32]byte
+		var err error
+		if _, mn := s.Midnight[id.String()]; mn {
+			if full, err = hex32(k.Kernel); err != nil || full == ([32]byte{}) {
+				return nil, fmt.Errorf("kernel V1 set: Midnight kernel address must be 32 non-zero bytes")
+			}
+			ka = [20]byte(full[12:])
+		} else if ka, err = hexAddr(k.Kernel); err != nil {
 			return nil, fmt.Errorf("kernel V1 set: kernel address: %w", err)
 		}
 		for _, u := range []string{k.Principal, k.Control} {
@@ -206,7 +268,7 @@ func Parse(raw []byte) (*Set, error) {
 		if k.Principal == k.Control {
 			return nil, fmt.Errorf("kernel V1 set: kernel %x has one account for both kinds", ka)
 		}
-		s.Kernels = append(s.Kernels, Kernel{ChainID: id, Kernel: ka, Principal: k.Principal, Control: k.Control})
+		s.Kernels = append(s.Kernels, Kernel{ChainID: id, Kernel: ka, Address: full, Principal: k.Principal, Control: k.Control})
 	}
 	s.CertificationMargin = f.CertificationMarginSeconds
 	if s.CertificationMargin == 0 {
@@ -217,6 +279,55 @@ func Parse(raw []byte) (*Set, error) {
 		s.RelayGrace = DefaultRelayGrace
 	}
 	return s, nil
+}
+
+// parseMidnight checks one Midnight network: a known Midnight chain, one to eight validators with distinct non-empty
+// ids, keys that parse and are distinct, non-zero powers, and a record the kernel accepts
+// (midnight.VerifierRecord.Check).
+func parseMidnight(m FileMidnight) (MidnightNetwork, error) {
+	var n MidnightNetwork
+	id, ok := new(big.Int).SetString(m.ChainID, 10)
+	if !ok || !id.IsInt64() {
+		return n, fmt.Errorf("kernel V1 set: Midnight chain id %q", m.ChainID)
+	}
+	if _, ok := supportedchains.LookupMidnight(id.Int64()); !ok {
+		return n, fmt.Errorf("kernel V1 set: chain %s is not a Midnight network", id)
+	}
+	if len(m.Validators) == 0 || len(m.Validators) > midnight.Slots {
+		return n, fmt.Errorf("kernel V1 set: Midnight %s has %d validators (1 to %d)", id, len(m.Validators), midnight.Slots)
+	}
+	n.ChainID = id
+	n.Record = midnight.EmptyRecord()
+	for i, v := range m.Validators {
+		if v.ID == "" || n.Slot(v.ID) >= 0 {
+			return n, fmt.Errorf("kernel V1 set: Midnight %s validator %d has an empty or repeated id", id, i)
+		}
+		if v.Power == 0 {
+			return n, fmt.Errorf("kernel V1 set: Midnight %s validator %s has power 0", id, v.ID)
+		}
+		pk, err := midnight.ParsePointHex(v.PublicKey)
+		if err != nil {
+			return n, fmt.Errorf("kernel V1 set: Midnight %s validator %s key: %w", id, v.ID, err)
+		}
+		for j := 0; j < i; j++ {
+			if n.Record.Keys[j].Equal(&pk) {
+				return n, fmt.Errorf("kernel V1 set: Midnight %s validator %s repeats the key of %s", id, v.ID, n.Members[j])
+			}
+		}
+		n.Members[i], n.Record.Keys[i], n.Record.Powers[i] = v.ID, pk, v.Power
+	}
+	n.Record.Threshold = m.Threshold
+	if err := n.Record.Check(); err != nil {
+		return n, fmt.Errorf("kernel V1 set: Midnight %s record: %w", id, err)
+	}
+	n.RecordID = n.Record.ID(id.Uint64())
+	return n, nil
+}
+
+// ServesMidnight reports whether this set has a kernel verifier record on Midnight network chainID.
+func (s *Set) ServesMidnight(chainID *big.Int) (MidnightNetwork, bool) {
+	n, ok := s.Midnight[chainID.String()]
+	return n, ok
 }
 
 // Serves reports whether this set has a verifier on chainID.
