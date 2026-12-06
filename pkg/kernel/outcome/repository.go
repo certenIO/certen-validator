@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"math/big"
 	"time"
@@ -238,6 +239,37 @@ func (r *Repository) LegsOf(ctx context.Context, txHash [32]byte) ([]LegRecord, 
 	}
 	return out, rows.Err()
 }
+
+// InFlight is relayer's latest "sent" attempt on the leg that has no later row (mined or reverted) for the same EVM
+// transaction: the transaction it sent and has not seen mined.
+func (r *Repository) InFlight(ctx context.Context, txHash [32]byte, legIndex int, relayer string) ([32]byte, bool, error) {
+	rows, err := r.DB.QueryContext(ctx, selectInFlight, txHash[:], legIndex, relayer)
+	if err != nil {
+		return [32]byte{}, false, err
+	}
+	defer rows.Close()
+	var h [32]byte
+	if !rows.Next() {
+		return h, false, rows.Err()
+	}
+	var b []byte
+	if err := rows.Scan(&b); err != nil {
+		return h, false, err
+	}
+	if len(b) != 32 {
+		return h, false, errors.New("kernel_leg_attempts: evm_tx_hash is not 32 bytes")
+	}
+	copy(h[:], b)
+	return h, true, rows.Err()
+}
+
+const selectInFlight = `
+SELECT a.evm_tx_hash FROM kernel_leg_attempts a
+WHERE a.tx_hash = $1 AND a.leg_index = $2 AND a.relayer = $3 AND a.outcome = 'sent'
+  AND NOT EXISTS (SELECT 1 FROM kernel_leg_attempts b
+                  WHERE b.tx_hash = a.tx_hash AND b.leg_index = a.leg_index AND b.evm_tx_hash = a.evm_tx_hash
+                    AND b.outcome <> 'sent')
+ORDER BY a.id DESC LIMIT 1`
 
 // pqTextArray renders a text[] literal ({a,b}); chain ids are decimal digits, so no quoting is needed.
 func pqTextArray(xs []string) string {

@@ -81,6 +81,10 @@ type LegRecord struct {
 // leg, so the reading is wrong somewhere; the leg is left open and the error surfaced.
 var ErrForeignLeaf = errors.New("kernel outcome: a settlement log carries a leaf other than the local one")
 
+// ErrNoCode means the leg's kernel address holds no contract at the block read: nothing there can use the leg, emit
+// its log or answer epoch.
+var ErrNoCode = errors.New("kernel outcome: no contract at the leg's kernel address")
+
 // Evaluate reads the chain and returns the leg's next state. Terminal legs are returned unchanged.
 func Evaluate(ctx context.Context, v ChainView, l LegRecord) (LegRecord, error) {
 	if !IsOpen(l.State) {
@@ -94,6 +98,19 @@ func Evaluate(ctx context.Context, v ChainView, l LegRecord) (LegRecord, error) 
 	// that is not used at the finalized block has no settlement log at or before it: logs are searched only once
 	// it is used (an unrelayed leg costs no log query).
 	used, err := v.IsUsed(ctx, l.Leg.Kernel, l.Leg.Kind, l.TxHash, fin)
+	if errors.Is(err, ErrNoCode) {
+		// No contract at the kernel address at the finalized block: the leg is unused there, and so is afterTx (read
+		// at the same address). It stays open while the window lasts (a contract may yet be deployed there) and
+		// expires on the same rule as an unused leg once the finalized block's time passes notAfter.
+		if finTime <= l.Leg.NotAfter {
+			return l, nil
+		}
+		l.State, l.Reason = Expired, ReasonWindowPassed
+		if l.Leg.AfterTx != ([32]byte{}) {
+			l.Reason = ReasonAfterTxUnused
+		}
+		return l, nil
+	}
 	if err != nil {
 		return l, err
 	}

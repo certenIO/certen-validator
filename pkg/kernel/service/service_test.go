@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"math/big"
@@ -38,6 +39,7 @@ type memStore struct {
 	attempts  []string
 	summaries []string
 	stored    map[int]outcome.LegRecord // latest per leg index; a terminal row is never changed (as the SQL)
+	inFlight  *[32]byte                 // what InFlight answers
 }
 
 func (m *memStore) SaveLeg(_ context.Context, l outcome.LegRecord) error {
@@ -76,6 +78,12 @@ func (m *memStore) WriteSummary(_ context.Context, _ [32]byte, legs []outcome.Le
 	return s, nil
 }
 func (m *memStore) OpenLegs(context.Context, int) ([]outcome.LegRecord, error) { return nil, nil }
+func (m *memStore) InFlight(context.Context, [32]byte, int, string) ([32]byte, bool, error) {
+	if m.inFlight == nil {
+		return [32]byte{}, false, nil
+	}
+	return *m.inFlight, true, nil
+}
 
 type chain struct {
 	estimateErr error
@@ -90,7 +98,11 @@ type chain struct {
 	finCalls    int
 	fixedFin    bool
 	usedReads   int
+	noCode      bool // the kernel address holds no contract
+	receipts    int
 }
+
+func (c *chain) HasCode(context.Context, [20]byte) (bool, error) { return !c.noCode, nil }
 
 func (c *chain) EstimateGas(context.Context, [20]byte, []byte) (uint64, error) {
 	return 300_000, c.estimateErr
@@ -102,6 +114,7 @@ func (c *chain) Send(_ context.Context, _ [20]byte, data []byte, _ uint64) ([32]
 	return [32]byte{0xe1}, nil
 }
 func (c *chain) Receipt(context.Context, [32]byte) (bool, uint64, uint64, error) {
+	c.receipts++
 	return c.mined, c.status, 98, nil
 }
 func (c *chain) Finalized(context.Context) (uint64, uint64, error) {
@@ -113,6 +126,9 @@ func (c *chain) Finalized(context.Context) (uint64, uint64, error) {
 }
 func (c *chain) IsUsed(context.Context, [20]byte, uint8, [32]byte, uint64) (bool, error) {
 	c.usedReads++
+	if c.noCode {
+		return false, fmt.Errorf("isUsed: %w", outcome.ErrNoCode)
+	}
 	return c.used || c.logLeaf != nil, nil
 }
 func (c *chain) Epoch(context.Context, [20]byte, uint64) ([32]byte, error) { return c.epoch, nil }
@@ -309,7 +325,7 @@ func relayingService(t *testing.T, store *memStore, ch *chain) (*Service, *inten
 	t.Helper()
 	set, signers, cert, entry := fixture(t)
 	svc, err := New(Config{Set: set, Observer: &certifier{c: cert}, Signer: signers[0], Store: store,
-		Chains: map[string]Chain{v1settest.ChainID: ch}, Logger: log.New(io.Discard, "", 0)})
+		Chains: map[string]Chain{v1settest.ChainID: ch}, Me: "validator-1", Logger: log.New(io.Discard, "", 0)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -443,5 +459,66 @@ func TestTheOutcomeIsReadOncePerFinalizedBlock(t *testing.T) {
 	svc.tick(ctx)
 	if svc.OpenLegCount() != 0 || store.states[len(store.states)-1] != "settled" {
 		t.Fatalf("states %v", store.states)
+	}
+}
+
+// On a chain that finalizes at once (Adiri) the leg settles in the same read that finds this node's transaction
+// mined: the attempt is recorded mined before the leg settles, and no attempt is left at "sent".
+func TestAnAttemptIsRecordedMinedWhenItsLegSettlesInTheSameRead(t *testing.T) {
+	store := &memStore{}
+	ch := &chain{epoch: [32]byte{5}}
+	svc, cert := relayingService(t, store, ch)
+	ctx := context.Background()
+	svc.tick(ctx)
+	ch.mined, ch.status = true, 1
+	leaf := cert.Legs[0].Leaf
+	ch.logLeaf = &leaf
+	svc.tick(ctx)
+	if strings.Join(store.attempts, ",") != "sent,mined" {
+		t.Fatalf("attempts %v", store.attempts)
+	}
+	if store.states[len(store.states)-1] != "settled" || svc.OpenLegCount() != 0 {
+		t.Fatalf("states %v open %d", store.states, svc.OpenLegCount())
+	}
+}
+
+// After a restart a node's own transaction still in flight (a "sent" attempt with no outcome) is followed to its
+// receipt: it is not relayed again, and its outcome is recorded.
+func TestARestartedNodeFollowsItsOwnTransactionInFlight(t *testing.T) {
+	h := [32]byte{0xe7}
+	store := &memStore{inFlight: &h}
+	ch := &chain{epoch: [32]byte{5}}
+	svc, cert := relayingService(t, store, ch)
+	ctx := context.Background()
+	svc.tick(ctx)
+	if ch.sent != 0 || ch.receipts != 1 {
+		t.Fatalf("sent %d receipts %d", ch.sent, ch.receipts)
+	}
+	ch.mined, ch.status = true, 1
+	leaf := cert.Legs[0].Leaf
+	ch.logLeaf = &leaf
+	svc.tick(ctx)
+	if strings.Join(store.attempts, ",") != "mined" || ch.sent != 0 || svc.OpenLegCount() != 0 {
+		t.Fatalf("attempts %v sent %d open %d", store.attempts, ch.sent, svc.OpenLegCount())
+	}
+}
+
+// A leg whose kernel address holds no contract is never sent (a transaction there would succeed and do nothing),
+// stays open while its window lasts, and expires window_passed once the finalized block's time passes notAfter
+// (before, every read of it failed and it stayed certifying for ever).
+func TestALegOnAnAddressWithoutCodeIsNotSentAndExpiresAfterItsWindow(t *testing.T) {
+	store := &memStore{}
+	ch := &chain{epoch: [32]byte{5}, noCode: true}
+	svc, cert := relayingService(t, store, ch)
+	ctx := context.Background()
+	svc.tick(ctx)
+	if ch.sent != 0 || len(store.attempts) != 0 || svc.OpenLegCount() != 1 {
+		t.Fatalf("sent %d attempts %v open %d", ch.sent, store.attempts, svc.OpenLegCount())
+	}
+	k := attest.LegKey{TxHash: cert.TxHash, LegIndex: 0}
+	svc.work[k].rec.Leg.NotAfter = 1400 // the finalized block's time (1500) is past it
+	svc.tick(ctx)
+	if svc.OpenLegCount() != 0 || store.stored[0].State != "expired" || store.stored[0].Reason != "window_passed" {
+		t.Fatalf("open %d leg %+v", svc.OpenLegCount(), store.stored[0])
 	}
 }

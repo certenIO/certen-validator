@@ -167,6 +167,14 @@ type Window struct {
 	Now                 time.Time
 }
 
+// CodeReader is a chain that can say whether an address holds a contract (relay.Eth is one).
+type CodeReader interface {
+	HasCode(ctx context.Context, to [20]byte) (bool, error)
+}
+
+// ErrNoKernelCode is a relay not sent because the leg's kernel address holds no contract on the chain.
+var ErrNoKernelCode = errors.New("no contract at the leg's kernel address on this chain: not sent")
+
 // ClockedEVM is what a chain offers for the stale-clock case: its latest block time, and a call at a stated block
 // time with a stated gas (eth_call with a block time override, which estimateGas does not take on every node).
 type ClockedEVM interface {
@@ -180,6 +188,17 @@ type ClockedEVM interface {
 // stamped now. In that case the gas is measured by calls at the present time (the smallest gas the call succeeds
 // with), and the gas rule applies to that as to an estimate. If the call fails even at the cap, it is the revert.
 func RelayInWindow(ctx context.Context, evm EVM, kernel [20]byte, data []byte, floor *big.Int, win Window) Result {
+	// A transaction to an address without code succeeds and does nothing (the estimate does not revert), so a leg
+	// naming such an address is not sent: nothing is recorded, and the relay is tried again after its backoff.
+	if cr, ok := evm.(CodeReader); ok {
+		has, err := cr.HasCode(ctx, kernel)
+		if err != nil {
+			return Result{Err: fmt.Errorf("kernel code: %w", err)}
+		}
+		if !has {
+			return Result{Err: ErrNoKernelCode}
+		}
+	}
 	limit, err := evm.BlockGasLimit(ctx)
 	if err != nil {
 		return Result{Err: fmt.Errorf("block gas limit: %w", err)}

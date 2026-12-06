@@ -38,6 +38,8 @@ type Store interface {
 	OpenLegs(ctx context.Context, limit int) ([]outcome.LegRecord, error)
 	// LegsOf is what is stored for a transaction's legs (state and reason at least).
 	LegsOf(ctx context.Context, txHash [32]byte) ([]outcome.LegRecord, error)
+	// InFlight is relayer's latest "sent" attempt on the leg with no later outcome for the same EVM transaction.
+	InFlight(ctx context.Context, txHash [32]byte, legIndex int, relayer string) ([32]byte, bool, error)
 }
 
 // Config wires a service.
@@ -302,8 +304,20 @@ func (s *Service) certify(ctx context.Context, c intents.Candidate) error {
 				_ = s.agg.Add(*p)
 			}
 		}
+		w := &legWork{cand: c, leg: l, rec: recs[i], certifiedAt: time.Now()}
+		if s.cfg.Store != nil && s.cfg.Me != "" {
+			// After a restart this node's own transaction may still be in flight: it is followed to its receipt (and
+			// not relayed over) as before the restart.
+			h, ok, err := s.cfg.Store.InFlight(ctx, c.TxHash, l.Index, s.cfg.Me)
+			if err != nil {
+				return err
+			}
+			if ok {
+				w.inFlight = h
+			}
+		}
 		s.mu.Lock()
-		s.work[k] = &legWork{cand: c, leg: l, rec: recs[i], certifiedAt: time.Now()}
+		s.work[k] = w
 		s.mu.Unlock()
 	}
 	return nil
@@ -405,37 +419,52 @@ func (s *Service) step(ctx context.Context, k attest.LegKey, w *legWork, fins ma
 		w.evaluatedAt = f.number
 	}
 	w.readFailures, w.readAfter = 0, time.Time{}
-	if next.State != w.rec.State {
-		return s.transition(ctx, k, w, next)
-	}
 	if w.inFlight != ([32]byte{}) {
 		mined, status, block, err := ch.Receipt(ctx, w.inFlight)
 		if err != nil || !mined {
-			return err
+			if outcome.IsOpen(next.State) {
+				if next.State != w.rec.State {
+					return s.transition(ctx, k, w, next)
+				}
+				return err
+			}
+			// The leg's outcome is final though this node's own attempt is not known mined (another relayer's
+			// transaction settled it, or the receipt could not be read): the attempt keeps its "sent" row.
+			return s.transition(ctx, k, w, next)
 		}
 		a := outcome.Attempt{TxHash: k.TxHash, LegIndex: k.LegIndex, ChainID: w.leg.Chain.ChainID, EVMTx: w.inFlight, Relayer: s.cfg.Me}
 		w.inFlight = [32]byte{}
 		if status == 1 {
 			a.Outcome = outcome.AttemptMined
 			w.landed = true
-			return s.attempt(ctx, a) // stays settling until the log is final
+		} else {
+			a.Outcome, a.Error = outcome.AttemptReverted, "receipt status 0"
 		}
-		a.Outcome, a.Error = outcome.AttemptReverted, "receipt status 0"
+		// The attempt is recorded before the leg's own transition, so a leg that reaches its outcome in the same
+		// read (a chain that finalizes at once) leaves no attempt at "sent".
 		if err := s.attempt(ctx, a); err != nil {
 			return err
 		}
-		// Another relayer's transaction may have used the leg first (this one then reverts AlreadyUsed): the leg
-		// is settling on that transaction and stays so.
-		used, err := ch.IsUsed(ctx, w.leg.Leg.Kernel, w.leg.Leg.Kind, k.TxHash, block)
-		if err != nil {
-			return err
+		if status != 1 && outcome.IsOpen(next.State) {
+			// Another relayer's transaction may have used the leg first (this one then reverts AlreadyUsed): the leg
+			// is settling on that transaction and stays so.
+			used, err := ch.IsUsed(ctx, w.leg.Leg.Kernel, w.leg.Leg.Kind, k.TxHash, block)
+			if err != nil {
+				return err
+			}
+			if used {
+				w.landed = true
+			} else {
+				// A revert is provisional (REPLIES 2): the leg returns to certifying and may be relayed again.
+				next.State = outcome.Certifying
+			}
 		}
-		if used {
-			w.landed = true
-			return nil
+		if next.State != w.rec.State {
+			return s.transition(ctx, k, w, next)
 		}
-		// A revert is provisional (REPLIES 2): the leg returns to certifying and may be relayed again.
-		next.State = outcome.Certifying
+		return nil
+	}
+	if next.State != w.rec.State {
 		return s.transition(ctx, k, w, next)
 	}
 	// Certifying, or settling with nothing in flight here (resumed after a restart, or relayed by another node):
