@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -44,7 +45,15 @@ type Endpoints struct {
 type Observer struct {
 	ep   Endpoints
 	http *http.Client
+
+	// blocks holds the finalized blocks already checked against the node: a finalized block never changes, so each is
+	// asked of the node once (a search over a contract's history reads the block that wrote its state many times).
+	mu     sync.Mutex
+	blocks map[uint64]Block
 }
+
+// maxBlocks bounds Observer.blocks; past it the memo starts over.
+const maxBlocks = 4096
 
 // NewObserver returns an observer for the endpoints.
 func NewObserver(ep Endpoints) (*Observer, error) {
@@ -432,6 +441,12 @@ func (o *Observer) finalizedBlock(ctx context.Context, h, fin uint64) (Block, er
 	if h > fin {
 		return Block{}, ErrNotFinal
 	}
+	o.mu.Lock()
+	b, ok := o.blocks[h]
+	o.mu.Unlock()
+	if ok {
+		return b, nil
+	}
 	var data struct {
 		Block *struct {
 			Height    uint64 `json:"height"`
@@ -454,7 +469,14 @@ func (o *Observer) finalizedBlock(ctx context.Context, h, fin uint64) (Block, er
 	if strings.ToLower(strings.TrimPrefix(canon, "0x")) != hash {
 		return Block{}, fmt.Errorf("midnight: the node's block %d is %s, the indexer's is %s", h, canon, hash)
 	}
-	return Block{Height: h, Hash: hash, TimeMillis: data.Block.Timestamp}, nil
+	b = Block{Height: h, Hash: hash, TimeMillis: data.Block.Timestamp}
+	o.mu.Lock()
+	if o.blocks == nil || len(o.blocks) >= maxBlocks {
+		o.blocks = map[uint64]Block{}
+	}
+	o.blocks[h] = b
+	o.mu.Unlock()
+	return b, nil
 }
 
 // ContractStateAt is a contract's serialized state as of finalized block h (the state its last action at or before h
