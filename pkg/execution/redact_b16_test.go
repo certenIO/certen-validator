@@ -198,12 +198,12 @@ func TestB16_TheAnchorEventMonitorNamesNoKeyInItsErrorOrItsLog(t *testing.T) {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(20 * time.Second)
-	for !strings.Contains(logged(), "unreadable from block 1 on every provider") && time.Now().Before(deadline) {
+	for !strings.Contains(logged(), "unreadable from block 1, retrying: ethrpc: all 1 endpoints failed") && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	cancel()
 	text := logged()
-	if !strings.Contains(text, "unreadable from block 1 on every provider") {
+	if !strings.Contains(text, "unreadable from block 1, retrying: ethrpc: all 1 endpoints failed") {
 		t.Fatalf("the poll never logged the refused head, so the sink was not reached:\n%s", text)
 	}
 	if strings.Contains(text, b16Key) {
