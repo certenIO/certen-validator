@@ -77,10 +77,19 @@ type AnchorEventMonitor struct {
 	// MaxRange bounds one log query; public RPCs refuse wide ranges (Base Sepolia: 1,000 blocks).
 	MaxRange uint64
 	Logf     func(string, ...interface{})
+	// Providers lists a chain's RPC endpoints in cost order, the resolver's own RPC first; nil is
+	// ethrpc.EndpointsForChainID, the chain's configured providers and never another chain's.
+	Providers func(chainID int64, primary string) []string
 }
 
 // Start dials every chain's anchor and polls it until ctx ends. A chain it cannot watch is an error:
 // the validator does not start watching some anchors and not others.
+//
+// Each chain is read through a failover pool over all of its providers, as the strategy reads it. The
+// monitor used to read the resolver's one RPC alone: the free endpoint first in every chain's list,
+// which rate-limits the fleet's shared address, so its anchor went unwatched while the chain's keyed
+// providers stood unused (Ethereum Sepolia, 2026-12-06: about two refused reads a minute on every
+// validator, one of them held on the same range for hours).
 func (m *AnchorEventMonitor) Start(ctx context.Context) error {
 	if m.Endpoints == nil || len(m.Endpoints.Chains()) == 0 {
 		return fmt.Errorf("anchor event monitor: no chains to watch")
@@ -91,26 +100,40 @@ func (m *AnchorEventMonitor) Start(ctx context.Context) error {
 	if m.MaxRange == 0 {
 		m.MaxRange = 500
 	}
+	providers := m.Providers
+	if providers == nil {
+		providers = ethrpc.EndpointsForChainID
+	}
+	cooldown, err := ethrpc.CooldownFromEnv()
+	if err != nil {
+		return fmt.Errorf("anchor event monitor: %w", err)
+	}
 	for _, chainID := range m.Endpoints.Chains() {
 		rpc, anchor, err := m.Endpoints.Endpoint(chainID)
 		if err != nil {
 			return fmt.Errorf("anchor event monitor: chain %d: %w", chainID, err)
 		}
-		client, err := ethrpc.DialRetrying(ctx, rpc)
+		pool, err := ethrpc.NewPool(providers(chainID, rpc), cooldown, nil)
 		if err != nil {
-			return fmt.Errorf("anchor event monitor: chain %d: dial: %w", chainID, ethrpc.RedactError(err))
+			return fmt.Errorf("anchor event monitor: chain %d: %w", chainID, ethrpc.RedactError(err))
 		}
-		head, err := client.BlockNumber(ctx)
-		if err != nil {
+		var head uint64
+		if err := pool.Do(ctx, func(c *ethclient.Client) error {
+			h, err := c.BlockNumber(ctx)
+			head = h
+			return err
+		}); err != nil {
+			pool.Close()
 			return fmt.Errorf("anchor event monitor: chain %d: head: %w", chainID, ethrpc.RedactError(err))
 		}
-		go m.poll(ctx, chainID, client, anchor, head)
+		go m.poll(ctx, chainID, pool, anchor, head)
 		m.Logf("✅ [ANCHOR-EVENTS] watching chain %d anchor %s from block %d", chainID, anchor.Hex(), head)
 	}
 	return nil
 }
 
-func (m *AnchorEventMonitor) poll(ctx context.Context, chainID int64, client *ethclient.Client, anchor common.Address, from uint64) {
+func (m *AnchorEventMonitor) poll(ctx context.Context, chainID int64, pool *ethrpc.Pool, anchor common.Address, from uint64) {
+	defer pool.Close()
 	t := time.NewTicker(m.Interval)
 	defer t.Stop()
 	for {
@@ -119,27 +142,40 @@ func (m *AnchorEventMonitor) poll(ctx context.Context, chainID int64, client *et
 			return
 		case <-t.C:
 		}
-		head, err := client.BlockNumber(ctx)
+		from = m.readAnchorEvents(ctx, chainID, pool, anchor, from)
+	}
+}
+
+// readAnchorEvents reports the anchor's events from block from up to a provider's head and returns the
+// next block to read. One attempt reads the head and the logs from the same provider: a provider behind
+// another answers a range past its own head with no logs, which would pass over events unreported. A
+// range read is kept when a later one fails, and the pool's next provider goes on from there.
+func (m *AnchorEventMonitor) readAnchorEvents(ctx context.Context, chainID int64, pool *ethrpc.Pool, anchor common.Address, from uint64) uint64 {
+	err := pool.Do(ctx, func(c *ethclient.Client) error {
+		head, err := c.BlockNumber(ctx)
 		if err != nil {
-			m.Logf("⚠️ [ANCHOR-EVENTS] chain %d: head unreadable, retrying from block %d: %v", chainID, from, ethrpc.RedactError(err))
-			continue
+			return fmt.Errorf("head: %w", err)
 		}
 		for from <= head {
 			to := from + m.MaxRange - 1
 			if to > head {
 				to = head
 			}
-			logs, err := client.FilterLogs(ctx, anchorEventsQuery(anchor, from, to))
+			logs, err := c.FilterLogs(ctx, anchorEventsQuery(anchor, from, to))
 			if err != nil {
-				m.Logf("⚠️ [ANCHOR-EVENTS] chain %d: logs %d-%d unreadable, retrying: %v", chainID, from, to, ethrpc.RedactError(err))
-				break
+				return fmt.Errorf("logs %d-%d: %w", from, to, err)
 			}
 			for _, lg := range logs {
 				m.Logf("%s", describeAnchorEvent(chainID, lg))
 			}
 			from = to + 1
 		}
+		return nil
+	})
+	if err != nil && ctx.Err() == nil {
+		m.Logf("⚠️ [ANCHOR-EVENTS] chain %d: unreadable from block %d on every provider, retrying: %v", chainID, from, ethrpc.RedactError(err))
 	}
+	return from
 }
 
 // anchorEventsQuery selects the events from one anchor over a block range.
