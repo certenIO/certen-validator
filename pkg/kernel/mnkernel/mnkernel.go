@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/certen/independant-validator/pkg/crypto/mnjubjub"
 	"github.com/certen/independant-validator/pkg/kernel/derivation"
@@ -199,13 +200,44 @@ func CallOf(txHash [32]byte, l intents.LegResult, sigs [midnight.Slots]*mnjubjub
 // ObserverView is the production View: the validator's own indexer and node, each state checked genuine. Check, when
 // set, must pass once (the node serves the pinned genesis, the submitter this chain) before any read is answered; until
 // it does every read fails and is retried.
+//
+// Every validator reads the same public node, often from one address, and the node refuses an address that asks too
+// often (Preview, 2026-12-06: HTTP 403 to all seven within minutes of the first kernel leg). So the view asks the node
+// as little as correctness allows: a finalized head is reused for HeadTTL (it stays finalized; a later head is only
+// newer), and a kernel's state or a block's calls at a finalized height, which can never change, are read once.
 type ObserverView struct {
 	O       *midnight.Observer
 	ChainID uint64
 	Check   func(ctx context.Context) error
+	// Now is the clock (time.Now when nil).
+	Now func() time.Time
 
 	mu      sync.Mutex
 	checked bool
+
+	cache   sync.Mutex
+	head    midnight.Block
+	headAt  time.Time
+	kernels map[kernelAt]*mnstate.Kernel
+	calls   map[uint64][]midnight.BlockCall
+}
+
+// HeadTTL is how long ObserverView reuses a finalized head it read.
+const HeadTTL = 5 * time.Second
+
+// maxMemo bounds each per-height memo; past it the memo starts over.
+const maxMemo = 4096
+
+type kernelAt struct {
+	address [32]byte
+	height  uint64
+}
+
+func (o *ObserverView) now() time.Time {
+	if o.Now != nil {
+		return o.Now()
+	}
+	return time.Now()
 }
 
 func (o *ObserverView) ready(ctx context.Context) error {
@@ -228,25 +260,78 @@ func (o *ObserverView) Head(ctx context.Context) (midnight.Block, error) {
 	if err := o.ready(ctx); err != nil {
 		return midnight.Block{}, err
 	}
-	return o.O.FinalizedHead(ctx)
+	o.cache.Lock()
+	if !o.headAt.IsZero() && o.now().Sub(o.headAt) < HeadTTL {
+		h := o.head
+		o.cache.Unlock()
+		return h, nil
+	}
+	o.cache.Unlock()
+	h, err := o.O.FinalizedHead(ctx)
+	if err != nil {
+		return midnight.Block{}, err
+	}
+	o.cache.Lock()
+	if h.Height >= o.head.Height {
+		o.head, o.headAt = h, o.now()
+	}
+	h = o.head
+	o.cache.Unlock()
+	return h, nil
 }
 
 func (o *ObserverView) KernelAt(ctx context.Context, address [32]byte, h uint64) (*mnstate.Kernel, error) {
-	if err := o.ready(ctx); err != nil {
+	head, err := o.Head(ctx)
+	if err != nil {
 		return nil, err
 	}
-	st, _, err := o.O.ContractStateAt(ctx, address, h)
-	if err != nil || st == nil {
+	key := kernelAt{address, h}
+	o.cache.Lock()
+	k, ok := o.kernels[key]
+	o.cache.Unlock()
+	if ok {
+		return k, nil
+	}
+	st, _, err := o.O.ContractStateAtHead(ctx, address, h, head)
+	if err != nil {
 		return nil, err
 	}
-	_, k, err := midnight.DecodeGenuineKernel(st, o.ChainID)
-	return k, err
+	if st != nil {
+		if _, k, err = midnight.DecodeGenuineKernel(st, o.ChainID); err != nil {
+			return nil, err
+		}
+	}
+	// Only a read at a finalized height gets here (ContractStateAtHead refuses a later one), so it holds for good;
+	// a state that does not read as genuine is not kept, and is read again.
+	o.cache.Lock()
+	if o.kernels == nil || len(o.kernels) >= maxMemo {
+		o.kernels = map[kernelAt]*mnstate.Kernel{}
+	}
+	o.kernels[key] = k
+	o.cache.Unlock()
+	return k, nil
 }
 
 func (o *ObserverView) CallsAt(ctx context.Context, h uint64) ([]midnight.BlockCall, error) {
-	if err := o.ready(ctx); err != nil {
+	head, err := o.Head(ctx)
+	if err != nil {
 		return nil, err
 	}
-	calls, _, err := o.O.CallsAt(ctx, h)
-	return calls, err
+	o.cache.Lock()
+	c, ok := o.calls[h]
+	o.cache.Unlock()
+	if ok {
+		return c, nil
+	}
+	calls, _, err := o.O.CallsAtHead(ctx, h, head)
+	if err != nil {
+		return nil, err
+	}
+	o.cache.Lock()
+	if o.calls == nil || len(o.calls) >= maxMemo {
+		o.calls = map[uint64][]midnight.BlockCall{}
+	}
+	o.calls[h] = calls
+	o.cache.Unlock()
+	return calls, nil
 }
