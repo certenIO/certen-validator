@@ -3,6 +3,7 @@ package proof
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -17,7 +18,7 @@ type testVector struct {
 
 func TestComputeCanonical4BlobHash_GoldenVectors(t *testing.T) {
 	// Load golden test vectors shared with TypeScript
-	vectorPath := "../../../certen-contracts/test/vectors/operation_id_test_vectors.json"
+	vectorPath := sharedVector(t, "operation_id_test_vectors.json")
 	data, err := os.ReadFile(vectorPath)
 	if err != nil {
 		t.Fatalf("a committed test input is missing (RB3-F83): Golden test vectors not found at %s: %v", vectorPath, err)
@@ -78,5 +79,27 @@ func TestComputeCanonical4BlobHash_LengthPrefixPreventsAmbiguity(t *testing.T) {
 	)
 	if hashA == hashB {
 		t.Error("Length prefix failed to differentiate ambiguous blob boundary")
+	}
+}
+
+// sharedVector finds a shared cross-language vector file of certen-contracts: under CERTEN_CONTRACTS_DIR when it is
+// set (CI checks certen-contracts out inside the workspace and names it there), else in the nearest certen-contracts
+// checkout at or above the working directory (a local tree with certen-contracts beside the validator).
+func sharedVector(t *testing.T, name string) string {
+	t.Helper()
+	if root := os.Getenv("CERTEN_CONTRACTS_DIR"); root != "" {
+		return filepath.Join(root, "test", "vectors", name)
+	}
+	dir, _ := os.Getwd()
+	for {
+		c := filepath.Join(dir, "certen-contracts", "test", "vectors", name)
+		if _, err := os.Stat(c); err == nil {
+			return c
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			t.Fatalf("a committed test input is missing (RB3-F83): %s not found (set CERTEN_CONTRACTS_DIR to the certen-contracts checkout)", name)
+		}
+		dir = parent
 	}
 }
