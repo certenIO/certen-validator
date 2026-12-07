@@ -179,6 +179,57 @@ func (r *Repository) WriteSummary(ctx context.Context, txHash [32]byte, legs []L
 	return s, nil
 }
 
+// SaveCandidate records a recognized kernel intent before its legs are certified (migration 00034): Resume finds it
+// after a restart even though discovery does not see its block again. Recording it twice changes nothing.
+func (r *Repository) SaveCandidate(ctx context.Context, txHash [32]byte, principal string) error {
+	_, err := r.DB.ExecContext(ctx, `INSERT INTO kernel_intent_candidates (tx_hash, principal) VALUES ($1, $2)
+		ON CONFLICT (tx_hash) DO NOTHING`, txHash[:], principal)
+	if err != nil {
+		return fmt.Errorf("kernel intent %x candidate: %w", txHash[:8], err)
+	}
+	return nil
+}
+
+// CandidateCertified marks the intent's legs stored: from here Resume reloads its open legs, not the candidate.
+func (r *Repository) CandidateCertified(ctx context.Context, txHash [32]byte) error {
+	_, err := r.DB.ExecContext(ctx, `UPDATE kernel_intent_candidates SET certified_at = now()
+		WHERE tx_hash = $1 AND certified_at IS NULL`, txHash[:])
+	if err != nil {
+		return fmt.Errorf("kernel intent %x candidate: %w", txHash[:8], err)
+	}
+	return nil
+}
+
+// WaitingCandidates are up to limit recognized intents whose legs were never stored, oldest first.
+func (r *Repository) WaitingCandidates(ctx context.Context, limit int) ([]Candidate, error) {
+	rows, err := r.DB.QueryContext(ctx, `SELECT tx_hash, principal FROM kernel_intent_candidates
+		WHERE certified_at IS NULL ORDER BY discovered_at LIMIT $1`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Candidate
+	for rows.Next() {
+		var tx []byte
+		var c Candidate
+		if err := rows.Scan(&tx, &c.Principal); err != nil {
+			return nil, err
+		}
+		if len(tx) != 32 {
+			return nil, fmt.Errorf("kernel intent candidate: a %d-byte transaction hash", len(tx))
+		}
+		copy(c.TxHash[:], tx)
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// Candidate is a recognized kernel intent waiting for its legs to be stored.
+type Candidate struct {
+	TxHash    [32]byte
+	Principal string
+}
+
 const selectOpen = `
 SELECT tx_hash, leg_index, principal, chain_id::text, kernel, kind, leaf, epoch, not_before, not_after, after_tx, state
 FROM kernel_intent_legs WHERE state IN ('certifying', 'settling') ORDER BY updated_at LIMIT $1`

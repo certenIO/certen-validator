@@ -40,6 +40,48 @@ type memStore struct {
 	summaries []string
 	stored    map[int]outcome.LegRecord // latest per leg index; a terminal row is never changed (as the SQL)
 	inFlight  *[32]byte                 // what InFlight answers
+	// candidates: recognized intents and whether certified (as kernel_intent_candidates); failCandidates refuses writes.
+	candidates     map[[32]byte]*memCandidate
+	failCandidates bool
+}
+
+type memCandidate struct {
+	principal string
+	certified bool
+}
+
+func (m *memStore) SaveCandidate(_ context.Context, tx [32]byte, principal string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.failCandidates {
+		return errors.New("database unavailable")
+	}
+	if m.candidates == nil {
+		m.candidates = map[[32]byte]*memCandidate{}
+	}
+	if _, ok := m.candidates[tx]; !ok {
+		m.candidates[tx] = &memCandidate{principal: principal}
+	}
+	return nil
+}
+func (m *memStore) CandidateCertified(_ context.Context, tx [32]byte) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if c, ok := m.candidates[tx]; ok {
+		c.certified = true
+	}
+	return nil
+}
+func (m *memStore) WaitingCandidates(context.Context, int) ([]outcome.Candidate, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []outcome.Candidate
+	for tx, c := range m.candidates {
+		if !c.certified {
+			out = append(out, outcome.Candidate{TxHash: tx, Principal: c.principal})
+		}
+	}
+	return out, nil
 }
 
 func (m *memStore) SaveLeg(_ context.Context, l outcome.LegRecord) error {
@@ -243,6 +285,94 @@ func TestPipelineCertifiesAttestsRelaysAndSettles(t *testing.T) {
 	}
 	if last := store.summaries[len(store.summaries)-1]; last != "complete" {
 		t.Fatalf("summaries %v", store.summaries)
+	}
+}
+
+// flaky fails Observe until ok is set, as a node refusing reads (Preview 2026-12-06: HTTP 403) or a store check does.
+type flaky struct {
+	c  *intents.Certified
+	ok bool
+	n  int
+}
+
+func (f *flaky) Observe(context.Context, intents.Candidate) (*intents.Certified, error) {
+	f.n++
+	if !f.ok {
+		return nil, errors.New("midnight node chain_getFinalizedHead: HTTP 403")
+	}
+	return f.c, nil
+}
+
+// A recognized intent whose certification keeps failing for a passing reason is not lost when the validator restarts:
+// discovery resumes past its block, and Resume finds it among the candidates never certified (Preview 2026-12-06: two
+// refused Midnight payloads whose refusal could not be stored were retried until the restart, then never seen again).
+func TestARecognizedIntentSurvivesARestartBeforeItIsCertified(t *testing.T) {
+	set, _, cert, entry := fixture(t)
+	store := &memStore{}
+	obs := &flaky{c: cert}
+	route := func(context.Context, string) (string, error) { return "bvn1", nil }
+	start := func() *Service {
+		svc, err := New(Config{Set: set, Observer: obs, Store: store, Route: route, Logger: log.New(io.Discard, "", 0)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return svc
+	}
+	ctx := context.Background()
+	first := start()
+	first.OnEntries([]intents.Entry{entry})
+	first.drain(ctx)
+	if w, _ := store.WaitingCandidates(ctx, 10); len(w) != 1 || w[0].TxHash != cert.TxHash {
+		t.Fatalf("the recognized intent is not recorded as waiting: %v", w)
+	}
+	if len(store.stored) != 0 {
+		t.Fatal("a leg was stored from a failed certification")
+	}
+
+	// The validator restarts; discovery does not see the block again. Resume queues the candidate.
+	obs.ok = true
+	second := start()
+	if err := second.Resume(ctx); err != nil {
+		t.Fatal(err)
+	}
+	second.drain(ctx)
+	if second.OpenLegCount() != 1 || len(store.stored) != 1 {
+		t.Fatalf("the waiting intent was not certified after the restart: open %d stored %d", second.OpenLegCount(), len(store.stored))
+	}
+	if w, _ := store.WaitingCandidates(ctx, 10); len(w) != 0 {
+		t.Fatalf("a certified intent is still waiting: %v", w)
+	}
+
+	// A third start does not certify it again from the candidates.
+	before := obs.n
+	third := start()
+	if err := third.Resume(ctx); err != nil {
+		t.Fatal(err)
+	}
+	third.drain(ctx)
+	if obs.n != before {
+		t.Fatal("a certified candidate was queued again")
+	}
+}
+
+// A candidate row that could not be written when discovery recognized the intent is written before it is certified.
+func TestACandidateNotWrittenAtDiscoveryIsWrittenAgain(t *testing.T) {
+	set, _, cert, entry := fixture(t)
+	store := &memStore{failCandidates: true}
+	obs := &flaky{c: cert}
+	svc, err := New(Config{Set: set, Observer: obs, Store: store, Logger: log.New(io.Discard, "", 0)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	svc.OnEntries([]intents.Entry{entry})
+	if w, _ := store.WaitingCandidates(ctx, 10); len(w) != 0 {
+		t.Fatal("a refused write was recorded")
+	}
+	store.failCandidates = false
+	svc.drain(ctx)
+	if w, _ := store.WaitingCandidates(ctx, 10); len(w) != 1 {
+		t.Fatalf("the candidate was not written again: %v", w)
 	}
 }
 
