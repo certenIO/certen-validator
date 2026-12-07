@@ -159,4 +159,31 @@ func TestAMidnightReadThatFailsIsRetriedNotRefused(t *testing.T) {
 	}
 }
 
+func TestALegWhoseKernelNeverAppearedWaitsThenExpires(t *testing.T) {
+	fx, r := mnFixture(t, nil)
+	notAfter := fx.legs[0].NotAfter
+	r.k = nil
+	r.err = &NoKernelYet{Address: mnAddress(), Height: 9, HeadTime: notAfter}
+	if _, err := fx.observeWith(t, r); !errors.Is(err, ErrTransient) {
+		t.Fatalf("no kernel yet, inside the window: err %v", err)
+	}
+	r.err = &NoKernelYet{Address: mnAddress(), Height: 10, HeadTime: notAfter + 1}
+	c, err := fx.observeWith(t, r)
+	if err != nil || len(c.Legs) != 1 || c.Legs[0].State != StateExpired || c.Legs[0].Reason != ReasonWindowPassed {
+		t.Fatalf("no kernel by the window's end: %+v err %v", c, err)
+	}
+	if c.Legs[0].Leaf == ([32]byte{}) {
+		t.Fatal("the expired leg carries no leaf")
+	}
+}
+
+func TestALegWaitingOnAnotherWhoseKernelNeverAppearedExpiresAfterTxUnused(t *testing.T) {
+	fx, r := mnFixture(t, func(fx *fixture, _ *midnight.KernelPayload) { fx.legs[0].AfterTx = [32]byte{0xaf} })
+	r.k, r.err = nil, &NoKernelYet{Address: mnAddress(), Height: 10, HeadTime: fx.legs[0].NotAfter + 1}
+	c, err := fx.observeWith(t, r)
+	if err != nil || len(c.Legs) != 1 || c.Legs[0].State != StateExpired || c.Legs[0].Reason != ReasonAfterTxUnused {
+		t.Fatalf("%+v err %v", c, err)
+	}
+}
+
 var _ = v1set.Chain{}

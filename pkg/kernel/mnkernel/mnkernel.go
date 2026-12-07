@@ -61,7 +61,7 @@ func (cs Chains) GenuineKernel(ctx context.Context, chainID uint64, address [32]
 		return nil, err
 	}
 	if k == nil {
-		return nil, fmt.Errorf("no contract at %x at block %d (yet)", address, head.Height)
+		return nil, &intents.NoKernelYet{Address: address, Height: head.Height, HeadTime: uint64(head.TimeMillis / 1000)}
 	}
 	return &intents.MidnightKernel{PrincipalHash: k.PrincipalHash, ControlHash: k.ControlHash, VerifierIDs: k.VerifierIDs}, nil
 }
