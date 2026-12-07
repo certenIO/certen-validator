@@ -353,13 +353,16 @@ func checkLiveHistory(t *testing.T, n *rehearsalNode) int {
 	}
 	records := &CommittedRecords{Policy: policy, Registry: registry, Spine: spine}
 	hist := storeHistory{blocks: n.node.BlockStore(), results: sm.NewStore(n.dbs["state"], sm.StoreOptions{})}
-	// A block is in the block store just before CometBFT stores its results: wait until the newest one has them.
+	// A block is in the block store just before CometBFT stores its results, and the network keeps committing while this
+	// runs: fix the top once, wait until it has its results, and walk only up to it. (Re-reading Height() in the loop
+	// reached a block stored a moment ago whose results were not written yet: "could not find results for height".)
+	top := hist.Height()
 	waitNetwork(t, n.name+"'s newest block to have its results", 30*time.Second, func() bool {
-		_, err := hist.ResultCodes(hist.Height())
+		_, err := hist.ResultCodes(top)
 		return err == nil
 	})
 	accepted := 0
-	for h := hist.Base(); h <= hist.Height(); h++ {
+	for h := hist.Base(); h <= top; h++ {
 		txs, _, err := hist.Block(h)
 		if err != nil {
 			t.Fatal(err)
