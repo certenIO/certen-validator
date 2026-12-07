@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 )
 
 // MaxCaptureBlock is the largest L1 block number a CaptureStore addresses: the production column is a signed 64-bit integer, so
@@ -255,9 +257,11 @@ func (d DirCaptureStore) Put(_ context.Context, k CaptureKey, data []byte) error
 	p := d.path(k)
 	if old, err := os.ReadFile(p); err == nil {
 		return sameOrConflict(old, data, k)
-	} else if !os.IsNotExist(err) {
+	} else if !os.IsNotExist(err) && !errors.Is(err, syscall.ENOTDIR) {
 		return err
 	}
+	// No row yet. A path that runs through a file reads as ENOTDIR on Linux and as not-exist on Windows: either way
+	// the row is absent and the directory that cannot be made is the failure, named by mkdir.
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return err
 	}

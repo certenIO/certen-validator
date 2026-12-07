@@ -12,7 +12,7 @@
   "evidence/l1_headers_other_than_k_have_a_list_in_the_withdrawals_slot.bin": "55cbd31e00f358d74d6711b84fadd86bd4d36c7648bbdc2e53228769f81c2e51",
   "evidence/wallet_fast_confirmer_set_at_k_only_is_refused.bin": "5d55252bcca4f828f9f51c4ff717329a8dd1c1715164b9ee2e4d2f153cded530",
   "evidence/wallet_fast_confirmer_set_at_s_only_is_finalized.bin": "e77acc3d80b16bfecff2cd4035e8524c62b3b2194f06ce8e463c99b331cb890f",
-  "pins/synth.json": "86d097e1355512a782a392bbc5e02ccfe146e736016af7d33593f89f198a0b51",
+  "pins/synth.json": "ccb4c1265ea6b76b5ca3a0f54b6a2b75b1e451a2a7f20d4a0bbeaa0ed9b657a9",
   "vectors.json": "ff08b35930223f5b46b811951c5a18dd9dff910f40863593cc8fd29e542e993e"
  },
  "format": "finality_arb_final4/manifest/1"
