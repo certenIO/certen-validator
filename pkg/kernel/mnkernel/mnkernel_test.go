@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/certen/independant-validator/pkg/kernel/derivation"
+	"github.com/certen/independant-validator/pkg/kernel/intents"
 	"github.com/certen/independant-validator/pkg/kernel/outcome"
 	"github.com/certen/independant-validator/pkg/midnight"
 	"github.com/certen/independant-validator/pkg/midnight/mnstate"
@@ -249,8 +250,12 @@ func TestChainsAnswerGenuineKernelAtTheHead(t *testing.T) {
 	if _, err := cs.GenuineKernel(context.Background(), 6436002, v.addr); err == nil {
 		t.Fatal("an unread network answered")
 	}
-	if _, err := cs.GenuineKernel(context.Background(), 6436001, [32]byte{1}); err == nil || errors.Is(err, midnight.ErrNotGenuine) {
-		t.Fatalf("no contract is retried, not refused: %v", err)
+	v.head = midnight.Block{Height: 40, TimeMillis: 1_800_000_000_500}
+	_, err = cs.GenuineKernel(context.Background(), 6436001, [32]byte{1})
+	var none *intents.NoKernelYet
+	if !errors.As(err, &none) || errors.Is(err, midnight.ErrNotGenuine) || none.Height != 40 || none.HeadTime != 1_800_000_000 ||
+		none.Address != ([32]byte{1}) {
+		t.Fatalf("no contract is retried with the head's height and time, not refused: %v", err)
 	}
 	v.notReal = true
 	if _, err := cs.GenuineKernel(context.Background(), 6436001, v.addr); !errors.Is(err, midnight.ErrNotGenuine) {

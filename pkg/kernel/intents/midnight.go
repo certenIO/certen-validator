@@ -3,6 +3,7 @@ package intents
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/certen/independant-validator/pkg/kernel/derivation"
 	"github.com/certen/independant-validator/pkg/kernel/v1set"
@@ -24,10 +25,29 @@ type MidnightKernel struct {
 type MidnightReader interface {
 	// GenuineKernel reads the contract at address on network chainID at the finalized head and returns it only when it
 	// is the pinned, immutable kernel release bound to that network (midnight.CheckGenuineKernel). An error wrapping
-	// midnight.ErrNotGenuine is final; any other error (an indexer that did not answer, no contract there yet) is
-	// retried.
+	// midnight.ErrNotGenuine is final; a *NoKernelYet is retried while the leg's window lasts; any other error (an
+	// indexer that did not answer) is retried.
 	GenuineKernel(ctx context.Context, chainID uint64, address [32]byte) (*MidnightKernel, error)
 }
+
+// NoKernelYet: there is no contract at Address at the finalized head (block Height, whose time is HeadTime in seconds).
+// A leg naming it is retried while its window lasts. Once the head is past the window the leg can never execute, even
+// if a kernel appears there later, and it is certified expired, as Evaluate expires a stored leg whose kernel never
+// appeared (window_passed, or after_tx_unused when it waits on another transaction).
+type NoKernelYet struct {
+	Address          [32]byte
+	Height, HeadTime uint64
+}
+
+func (e *NoKernelYet) Error() string {
+	return fmt.Sprintf("no contract at %x at block %d (yet)", e.Address, e.Height)
+}
+
+// Expired reasons of a Midnight leg whose kernel never appeared (outcome uses the same values).
+const (
+	ReasonWindowPassed  = "window_passed"
+	ReasonAfterTxUnused = "after_tx_unused"
+)
 
 // MidnightLeg is the Midnight part of a certified leg.
 type MidnightLeg struct {
@@ -64,6 +84,14 @@ func (o *Observer) midnightLeg(ctx context.Context, i int, g derivation.Leg, ite
 	k, err := o.Midnight.GenuineKernel(ctx, network, p.Address)
 	if errors.Is(err, midnight.ErrNotGenuine) {
 		return refuse(RuleGenuine, err.Error())
+	}
+	var none *NoKernelYet
+	if errors.As(err, &none) && none.HeadTime > g.NotAfter {
+		lr.State, lr.Reason = StateExpired, ReasonWindowPassed
+		if g.AfterTx != ([32]byte{}) {
+			lr.Reason = ReasonAfterTxUnused
+		}
+		return lr, nil
 	}
 	if err != nil {
 		return nil, transient("Midnight kernel %x: %v", p.Address, err)

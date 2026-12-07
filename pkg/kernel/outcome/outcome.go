@@ -26,9 +26,9 @@ const (
 
 // Expired reasons (INTENT_WIRE section 4).
 const (
-	ReasonWindowPassed        = "window_passed"
+	ReasonWindowPassed        = intents.ReasonWindowPassed
 	ReasonEpochMoved          = "epoch_moved"
-	ReasonAfterTxUnused       = "after_tx_unused"
+	ReasonAfterTxUnused       = intents.ReasonAfterTxUnused
 	ReasonExecutedAfterWindow = intents.ReasonExecutedAfterWindow
 )
 
