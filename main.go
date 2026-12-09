@@ -38,6 +38,7 @@ import (
 	"github.com/certen/independant-validator/pkg/execution/contracts"
 	"github.com/certen/independant-validator/pkg/firestore"
 	"github.com/certen/independant-validator/pkg/intent"
+	kernelarchive "github.com/certen/independant-validator/pkg/kernel/archive"
 	"github.com/certen/independant-validator/pkg/ledger"
 	"github.com/certen/independant-validator/pkg/metrics"
 	"github.com/certen/independant-validator/pkg/proof"
@@ -2175,6 +2176,21 @@ func startValidator(
 	}
 	intentDiscovery.SetLifecycleQueue(lifecycleQueue)
 	log.Printf("✅ [DISCOVERY] owed lifecycle row writes kept at %s; serviced every %s", lifecycleQueue.Path(), "15s")
+	// Kernel-format intents are recorded by discovery (never converted to CERTEN intents) and, when KERNEL_ARCHIVE_URL
+	// is set, each one's transaction hash is handed to that archive: best effort, never blocking, never the only route
+	// (pkg/kernel/archive; ZKLC INTEGRATION.md 4.2). Off by default.
+	kernelArchiveCfg, kaErr := kernelarchive.ConfigFromEnv()
+	if kaErr != nil {
+		return nil, nil, fmt.Errorf("kernel archive: %w", kaErr)
+	}
+	kernelArchive := kernelarchive.NewDispatcher(kernelArchiveCfg.Archive(), kernelArchiveCfg.Queue, kernelArchiveCfg.Timeout, log.Printf)
+	kernelArchive.Start(context.Background())
+	intentDiscovery.SetKernelArchive(kernelArchive)
+	if kernelArchive.Enabled() {
+		log.Printf("✅ [DISCOVERY] kernel intents handed to the archive at %s (queue %d, timeout %s)", kernelArchive.Name(), kernelArchiveCfg.Queue, kernelArchiveCfg.Timeout)
+	} else {
+		log.Printf("[DISCOVERY] kernel intents recorded, not handed to an archive (KERNEL_ARCHIVE_URL not set)")
+	}
 
 	// This is the critical hook: IntentDiscovery calls the canonical BFT consensus method
 	// BFTValidator.ExecuteCanonicalIntentWithBFTConsensus(ctx, certenIntent, certenProof, blockHeight)

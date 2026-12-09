@@ -318,6 +318,10 @@ type IntentDiscovery struct {
 	// each tick added the same few hundred blocks again, the workers searched blocks the watermark had
 	// long passed, and new blocks waited behind them until discovery reported itself stalled.
 	inFlight map[uint64]bool
+
+	// kernel records the kernel-format intents the search returns marked (kernel_intents.go): never converted to
+	// CERTEN intents, handed to the archive when one is set.
+	kernel kernelIntentRecord
 }
 
 // LedgerStoreInterface defines the interface for ledger operations needed by intent discovery
@@ -1070,6 +1074,8 @@ type DiscoveryStatus struct {
 	// Queued is how many intents have been handed to the intent workers and not started by any. A paused intake leaves them
 	// queued; they are not in flight, which is why they are not in InProgress.
 	Queued int
+	// KernelIntents is how many distinct kernel-format intents discovery has recorded since start (kernel_intents.go).
+	KernelIntents uint64
 }
 
 // StallLagFloor is how far behind the head a node must be before a still watermark counts as a
@@ -1114,6 +1120,7 @@ func (s DiscoveryStatus) Stalled(threshold time.Duration) bool {
 func (id *IntentDiscovery) Status() DiscoveryStatus {
 	inProgress := id.inProgress() // before watermarkMu: the two locks are never held together
 	queued := id.queued()
+	kernelIntents := id.KernelIntentsSeen()
 	id.watermarkMu.Lock()
 	defer id.watermarkMu.Unlock()
 
@@ -1125,6 +1132,7 @@ func (id *IntentDiscovery) Status() DiscoveryStatus {
 		IntakePaused:  id.paused,
 		InProgress:    inProgress,
 		Queued:        queued,
+		KernelIntents: kernelIntents,
 	}
 	if id.unsearched != nil {
 		if kept, err := id.unsearched.List(); err != nil {
@@ -1214,6 +1222,12 @@ func (id *IntentDiscovery) processBlock(job *BlockProcessJob, workerID string) e
 	for _, certenTx := range certenTransactions {
 		// Filter to transactions in this specific block
 		if certenTx.BlockHeight != int64(job.BlockHeight) { // Fixed: compare int64 to uint64
+			continue
+		}
+
+		// A kernel-format intent is recorded as one and goes no further on this path (kernel_intents.go).
+		if certenTx.Kernel != nil {
+			id.recordKernelIntent(certenTx, job.BlockHeight)
 			continue
 		}
 
@@ -1465,6 +1479,9 @@ func (id *IntentDiscovery) processHandedOff(job *intentRetryJob) (outcome consen
 
 // convertCertenTransactionToIntent converts a CertenTransaction from v3 API to canonical CertenIntent format
 func (id *IntentDiscovery) convertCertenTransactionToIntent(certenTx *accumulate.CertenTransaction) (*CertenIntent, error) {
+	if certenTx.Kernel != nil {
+		return nil, fmt.Errorf("transaction %s: %w", certenTx.Hash, ErrKernelIntent)
+	}
 	// The whole decoded transaction, at LOG_LEVEL=debug only (RB5-F47).
 	if accumulate.DebugLogging() {
 		id.logger.Printf("🔍 [DEBUG-CONVERSION-INPUT] Converting CertenTransaction %s with %d IntentData elements: %+v",
@@ -2426,6 +2443,11 @@ func (id *IntentDiscovery) processMultiLegIntent(intent *CertenIntent, blockHeig
 
 // isCertenIntent checks if a transaction is a Certen intent (CRITICAL legacy method)
 func (id *IntentDiscovery) isCertenIntent(tx *accumulate.Transaction) bool {
+	// A kernel-format intent (item 0 a derivation index) is never a CERTEN intent, whatever its memo or item count: a
+	// three-leg kernel intent has exactly four items (kernel_intents.go).
+	if isKernelFormatBody(tx.Data) {
+		return false
+	}
 	// Check for CERTEN_INTENT memo in transaction header
 	// Accept both "CERTEN_INTENT" (canonical) and "certen-intent" (legacy) formats
 	if header, ok := tx.Data["header"].(map[string]interface{}); ok {
