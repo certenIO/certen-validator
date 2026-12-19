@@ -148,7 +148,7 @@ func (a *g1Authorization) buildVoteEvidence(ctx context.Context, facts voteFacts
 	// The authority set, replayed from the account histories alone, must be the set the online replay established;
 	// the accounts whose part of it rests on the network's present set are named.
 	ev.AuthoritySet = &govvote.AuthorityEvidence{Block: a.execMBI, Accounts: histories.list()}
-	offline, decided, err := govvote.AuthoritySetAt(ev.AuthoritySet, a.principal)
+	offline, decided, err := govvote.AuthoritySetAt(ev.AuthoritySet, a.principal, a.txHash)
 	if err != nil {
 		return nil, fmt.Errorf("the vote's evidence: the authority set does not replay from the account histories: %w", err)
 	}
@@ -159,7 +159,7 @@ func (a *g1Authorization) buildVoteEvidence(ctx context.Context, facts voteFacts
 	ev.AuthoritySet.DecidedByLiveState = decided
 
 	// The evidence must reproduce the vote, through the verifier's own evaluation.
-	again, err := govvote.VerifyEvidence(ctx, ev)
+	again, err := govvote.VerifyEvidence(ctx, ev, a.execMBI)
 	if err != nil {
 		return nil, fmt.Errorf("the vote's evidence does not verify: %w", err)
 	}
@@ -251,6 +251,24 @@ func (h *accountHistories) list() []govvote.AccountHistory {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Account < out[j].Account })
 	return out
+}
+
+// blocksOf is the block of each entry of an account's recorded history whose block decides its authority set (the
+// creation and every UpdateAccountAuth), each taken from the entry's bound receipt.
+func (h *accountHistories) blocksOf(u *url.URL) (map[int]int64, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	a, ok := h.accounts[govvote.CanonicalAccSpelling(u.String())]
+	if !ok {
+		return nil, fmt.Errorf("the history of %v was not recorded", u)
+	}
+	out := map[int]int64{}
+	for i, e := range a.Events {
+		if e.Receipt != nil && e.LocalBlock > 0 {
+			out[i] = e.LocalBlock
+		}
+	}
+	return out, nil
 }
 
 // requireCreatedAt requires the block the main-index names for an account's creation to be the one its creation

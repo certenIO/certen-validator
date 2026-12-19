@@ -92,7 +92,12 @@ type HistoryEntry struct {
 }
 
 // VerifyEvidence checks every binding in the evidence and evaluates the vote again from it.
-func VerifyEvidence(ctx context.Context, ev *Evidence) (*AccountVote, error) {
+//
+// execBlock is the block the governed transaction executed in, on its principal's partition, as the CALLER knows it
+// from its own proof of execution (G0's ExecMBI). It is not taken from the evidence: it chooses which authority
+// updates of the identities above the principal apply, so evidence naming another block could choose the set (review
+// of SPEC-C D-1/D-2, M-1). Likewise the principal is the transaction's own, and the evidence must name it.
+func VerifyEvidence(ctx context.Context, ev *Evidence, execBlock int64) (*AccountVote, error) {
 	if ev == nil {
 		return nil, fmt.Errorf("no vote evidence")
 	}
@@ -104,6 +109,30 @@ func VerifyEvidence(ctx context.Context, ev *Evidence) (*AccountVote, error) {
 		return nil, fmt.Errorf("the governed transaction: %w", err)
 	}
 	facts := Facts{TxType: txn.Body.Type()}
+	if CanonicalAccSpelling(txn.Header.Principal.String()) != CanonicalAccSpelling(ev.Account) {
+		return nil, fmt.Errorf("the evidence evaluates %s, but the transaction's principal is %v", ev.Account,
+			txn.Header.Principal)
+	}
+	if ev.AuthoritySet == nil || ev.AuthoritySet.Block != execBlock || execBlock <= 0 {
+		return nil, fmt.Errorf("the evidence replays the authority set at a block other than the execution block %d",
+			execBlock)
+	}
+
+	// What the transaction requires beyond its principal's set is derived from the transaction, never taken from the
+	// evidence: evidence that understates it would make the vote require less than the executor did (SPEC-C D-2).
+	// Evidence stating anything else is refused, so a builder that disagrees with the derivation is found.
+	required, err := DeriveRequired(txn)
+	if err != nil {
+		return nil, fmt.Errorf("the authorities the governed transaction requires: %w", err)
+	}
+	if !stringsEqual(ev.Extra, required.Extra) {
+		return nil, fmt.Errorf("the evidence states the extra authorities %v; the transaction requires %v",
+			ev.Extra, required.Extra)
+	}
+	if ev.IgnoreDisabled != required.IgnoreDisabled {
+		return nil, fmt.Errorf("the evidence states ignoreDisabled %v; the %v transaction requires %v",
+			ev.IgnoreDisabled, txn.Body.Type(), required.IgnoreDisabled)
+	}
 
 	for i, s := range ev.Signatures {
 		sig, err := decodeSignature(s.Signature)
@@ -145,7 +174,7 @@ func VerifyEvidence(ctx context.Context, ev *Evidence) (*AccountVote, error) {
 		facts.Votes = append(facts.Votes, v.Fact)
 	}
 
-	authorities, decided, err := AuthoritySetAt(ev.AuthoritySet, ev.Account)
+	authorities, decided, err := AuthoritySetAt(ev.AuthoritySet, ev.Account, hex.EncodeToString(txn.GetHash()))
 	if err != nil {
 		return nil, fmt.Errorf("the authority set at execution: %w", err)
 	}
@@ -166,7 +195,7 @@ func VerifyEvidence(ctx context.Context, ev *Evidence) (*AccountVote, error) {
 		}
 		timelines[normalizeAccURL(ph.Page)] = states
 	}
-	return Evaluate(ctx, facts, timelines, ev.Account, ev.Authorities, ev.Extra, ev.IgnoreDisabled)
+	return Evaluate(ctx, facts, timelines, ev.Account, ev.Authorities, required.Extra, required.IgnoreDisabled)
 }
 
 type evidenceTimelines map[string]States

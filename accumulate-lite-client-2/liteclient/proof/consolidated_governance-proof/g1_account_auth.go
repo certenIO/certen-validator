@@ -5,10 +5,13 @@
 // An account's own authority set is written in exactly two ways, both on its
 // main chain: by the transaction that created it, and by UpdateAccountAuth.
 // So it can be replayed like a key page: from the creation entry through every
-// UpdateAccountAuth, taking the set as of the last entry at or before the
-// block, and continuing to the head, where the replay must equal the set the
-// network holds. A replay that disagrees with the present cannot be trusted
-// about the past.
+// UpdateAccountAuth, taking the set the transaction was judged against - the
+// set BEFORE it executed (SPEC-C D-1; govvote.ReplayAccountAuth) - and
+// continuing to the head, where the replay must equal the set the network
+// holds. A replay that disagrees with the present cannot be trusted about the
+// past. On the principal's chain the transaction is an entry, so the entries
+// before it apply; on an identity above it, an UpdateAccountAuth in the
+// execution block cannot be ordered against it, and the set is not established.
 //
 // Creation, from accumulate-core chain/*.go:
 //
@@ -28,6 +31,8 @@ package main
 
 import (
 	"context"
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -37,9 +42,12 @@ import (
 	"gitlab.com/accumulatenetwork/accumulate/protocol"
 )
 
-// accountAuthAt returns an account's own authority set as of a block. Every history it reads is recorded, with
-// the receipts that bind the blocks it decided by, as the authority set's evidence (RB4-F66 E2b).
-func (g1 *G1Layer) accountAuthAt(ctx context.Context, u *url.URL, block int64, rec *accountHistories) (*protocol.AccountAuth, error) {
+// accountAuthAt returns an account's own authority set as a transaction executed at block was judged against. txHash
+// names the transaction when it is an entry of this account's chain (the principal), and is empty otherwise. Every
+// history it reads is recorded, with the receipts that bind the blocks it decided by, as the authority set's
+// evidence (RB4-F66 E2b).
+func (g1 *G1Layer) accountAuthAt(ctx context.Context, u *url.URL, block int64, rec *accountHistories,
+	txHash string) (*protocol.AccountAuth, error) {
 	scope := u.String()
 	count, err := g1.authorityBuilder.getMainChainCount(ctx, scope)
 	if err != nil {
@@ -63,6 +71,30 @@ func (g1 *G1Layer) accountAuthAt(ctx context.Context, u *url.URL, block int64, r
 	if err := g1.recordAccountHistory(ctx, rec, u, txns, live, block, last); err != nil {
 		return nil, err
 	}
+	blocks, err := rec.blocksOf(u)
+	if err != nil {
+		return nil, err
+	}
+	before := -1
+	if txHash != "" {
+		for i, txn := range txns {
+			if strings.EqualFold(hex.EncodeToString(txn.GetHash()), txHash) {
+				before = i
+				break
+			}
+		}
+		switch {
+		case before < 0:
+			return nil, ValidationError{Msg: fmt.Sprintf("the transaction %s is not an entry of %s's main chain, so "+
+				"the set before it cannot be told", SafeTruncate(txHash, 16), scope)}
+		case before == 0:
+			return nil, ValidationError{Msg: fmt.Sprintf("the transaction %s created %s, which had no set before it",
+				SafeTruncate(txHash, 16), scope)}
+		case before > last:
+			return nil, ValidationError{Msg: fmt.Sprintf("the transaction %s is entry %d of %s, after the last entry "+
+				"%d at or before its execution block %d", SafeTruncate(txHash, 16), before, scope, last, block)}
+		}
+	}
 
 	type outcome struct {
 		atBlock *protocol.AccountAuth
@@ -75,7 +107,11 @@ func (g1 *G1Layer) accountAuthAt(ctx context.Context, u *url.URL, block int64, r
 			reached = append(reached, outcome{err: err})
 			continue
 		}
-		atBlock, head, err := replayAccountAuth(u, initial, txns, last)
+		atBlock, head, err := govvote.ReplayAccountAuth(u, initial, txns, blocks, block, before)
+		var same govvote.SameBlockAuthUpdate
+		if errors.As(err, &same) {
+			return nil, ValidationError{Msg: same.Error()} // the same whichever rule created the account
+		}
 		if err != nil {
 			reached = append(reached, outcome{err: err})
 			continue
@@ -157,43 +193,11 @@ func (g1 *G1Layer) createdAuth(ctx context.Context, u *url.URL, txn *protocol.Tr
 	if err := rec.requireCreatedAt(u, createdAt); err != nil {
 		return nil, err
 	}
-	parent, err := g1.accountAuthAt(ctx, u.Identity(), createdAt, rec)
+	parent, err := g1.accountAuthAt(ctx, u.Identity(), createdAt, rec, "")
 	if err != nil {
 		return nil, fmt.Errorf("the set %v would have copied from %v at creation: %w", u, u.Identity(), err)
 	}
 	return parent.Copy(), nil
-}
-
-// replayAccountAuth applies every UpdateAccountAuth on the account's chain, and
-// returns the set after entry `last` and after the final entry.
-func replayAccountAuth(u *url.URL, initial *protocol.AccountAuth, txns []*protocol.Transaction, last int) (*protocol.AccountAuth, *protocol.AccountAuth, error) {
-	auth := initial.Copy()
-	var atBlock *protocol.AccountAuth
-	if last == 0 {
-		atBlock = auth.Copy()
-	}
-	for i := 1; i < len(txns); i++ {
-		if body, ok := txns[i].Body.(*protocol.UpdateAccountAuth); ok {
-			if !txns[i].Header.Principal.Equal(u) {
-				return nil, nil, fmt.Errorf("an updateAccountAuth on %v's chain names %v", u, txns[i].Header.Principal)
-			}
-			next := auth.Copy()
-			if err := applyAccountAuthOps(u, next, body.Operations); err != nil {
-				return nil, nil, fmt.Errorf("replay diverges from execution at entry %d of %v: %w - the executor "+
-					"applied it without error", i, u, err)
-			}
-			auth = next
-		}
-		if i == last {
-			atBlock = auth.Copy()
-		}
-	}
-	return atBlock, auth, nil
-}
-
-// applyAccountAuthOps mirrors UpdateAccountAuth.Execute (govvote.ApplyAccountAuthOps).
-func applyAccountAuthOps(u *url.URL, auth *protocol.AccountAuth, ops []protocol.AccountAuthOperation) error {
-	return govvote.ApplyAccountAuthOps(u, auth, ops)
 }
 
 // firstMainBlock is the block an account's first main chain entry was recorded.

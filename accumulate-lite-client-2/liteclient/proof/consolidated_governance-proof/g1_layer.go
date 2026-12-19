@@ -249,7 +249,8 @@ func (g1 *G1Layer) ProveG1(ctx context.Context, request G1Request) (*G1Result, e
 	// replay: computed once, before the signatures are looked for, because its authorities' pages are among the
 	// pages searched (G-18), and handed to the vote, which is judged against exactly this set.
 	accountHistories := newAccountHistories()
-	authoritiesAtExec, err := g1.authoritySetAtExec(ctx, request.G0Request.Account, g0Result.ExecMBI, accountHistories)
+	authoritiesAtExec, err := g1.authoritySetAtExec(ctx, request.G0Request.Account, g0Result.ExecMBI, g0Result.TxHash,
+		accountHistories)
 	if err != nil {
 		return nil, &SignatureEvidenceIncomplete{Route: "authority-set", Unavailable: []UnavailableSignature{{
 			MessageID: request.G0Request.Account, Stage: "authority-set-at-execution",

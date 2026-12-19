@@ -257,7 +257,7 @@ func compareOne(ctx context.Context, path string, env *fixtureEnv) *result {
 	if err := proof.VerifyVoteEvidence(ctx, &g0, gev, &rec); err != nil {
 		fail("the G1 vote record does not evaluate again from its evidence: %v", err)
 	}
-	av, err := govvote.VerifyEvidence(ctx, gev)
+	av, err := govvote.VerifyEvidence(ctx, gev, g0.ExecMBI)
 	switch {
 	case err != nil:
 		fail("v1 cannot evaluate the vote evidence: %v", err)

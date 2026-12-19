@@ -3,7 +3,6 @@
 package govvote
 
 import (
-	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
@@ -66,7 +65,7 @@ func TestEvidenceLiveReproducesTheVote(t *testing.T) {
 	for _, name := range evidenceFixtures {
 		t.Run(name, func(t *testing.T) {
 			f := loadFixture(t, name)
-			vote, err := VerifyEvidence(context.Background(), f.Evidence)
+			vote, err := verifyAtStatedBlock(f.Evidence)
 			if err != nil {
 				t.Fatalf("the live evidence does not verify: %v", err)
 			}
@@ -139,7 +138,7 @@ func TestEvidenceTamperIsRefused(t *testing.T) {
 						len(f.Evidence.Pages[0].Events))
 				}
 				c.tamper(f.Evidence)
-				vote, err := VerifyEvidence(context.Background(), f.Evidence)
+				vote, err := verifyAtStatedBlock(f.Evidence)
 				if err == nil {
 					t.Fatalf("tampered evidence verified: satisfied=%v", vote.Satisfied)
 				}
@@ -179,7 +178,7 @@ func TestEvidenceDelegatedVoteTamperIsRefused(t *testing.T) {
 				t.Fatalf("case C carries %d delegated votes, want 1", len(f.Evidence.Arrivals))
 			}
 			c.tamper(f.Evidence)
-			if vote, err := VerifyEvidence(context.Background(), f.Evidence); err == nil {
+			if vote, err := verifyAtStatedBlock(f.Evidence); err == nil {
 				t.Fatalf("tampered evidence verified: satisfied=%v", vote.Satisfied)
 			} else {
 				t.Logf("refused: %v", err)
@@ -209,7 +208,7 @@ func TestEvidenceOmissionChangesTheVote(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			f := loadFixture(t, c.file)
 			c.drop(f.Evidence)
-			vote, err := VerifyEvidence(context.Background(), f.Evidence)
+			vote, err := verifyAtStatedBlock(f.Evidence)
 			if err == nil && sameVote(t, vote, f.Authorization) {
 				t.Fatalf("dropping the %s still reaches the recorded vote", c.name)
 			}

@@ -3,8 +3,8 @@
 package govvote
 
 import (
-	"context"
 	"encoding/hex"
+	"errors"
 	"strings"
 	"testing"
 
@@ -61,6 +61,27 @@ func history(t *testing.T, account string, live []string, entries ...chainEntry)
 	return h
 }
 
+// entryOf is the hash of entry i of account's history in ev: the governed transaction the set is judged for.
+func entryOf(t *testing.T, ev *AuthorityEvidence, account string, i int) string {
+	t.Helper()
+	for _, h := range ev.Accounts {
+		if CanonicalAccSpelling(h.Account) == CanonicalAccSpelling(account) {
+			return h.Events[i].EntryHash
+		}
+	}
+	t.Fatalf("no history for %s", account)
+	return ""
+}
+
+func writeData(s string) *protocol.WriteData {
+	return &protocol.WriteData{Entry: &protocol.DoubleHashDataEntry{Data: [][]byte{[]byte(s)}}}
+}
+
+func removeAuthority(t *testing.T, book string) *protocol.UpdateAccountAuth {
+	return &protocol.UpdateAccountAuth{Operations: []protocol.AccountAuthOperation{
+		&protocol.RemoveAccountAuthorityOperation{Authority: mustURL(t, book)}}}
+}
+
 func adiHistory(t *testing.T) AccountHistory {
 	return history(t, acctADI, []string{acctBook},
 		chainEntry{10, &protocol.CreateIdentity{Url: mustURL(t, acctADI), KeyBookUrl: mustURL(t, acctBook)}})
@@ -90,7 +111,8 @@ func TestAuthoritySet_ADataAccountClimbsToItsIdentity(t *testing.T) {
 		history(t, acctData, nil,
 			chainEntry{20, &protocol.CreateDataAccount{Url: mustURL(t, acctData)}},
 			chainEntry{0, &protocol.WriteData{Entry: &protocol.DoubleHashDataEntry{Data: [][]byte{[]byte("x")}}}})}}
-	set, decided, err := AuthoritySetAt(ev, acctData)
+	tx := entryOf(t, ev, acctData, 1)
+	set, decided, err := AuthoritySetAt(ev, acctData, tx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +123,7 @@ func TestAuthoritySet_ADataAccountClimbsToItsIdentity(t *testing.T) {
 
 	// Without the identity's history the climb has nowhere to land.
 	ev.Accounts = ev.Accounts[1:]
-	if set, _, err := AuthoritySetAt(ev, acctData); err == nil {
+	if set, _, err := AuthoritySetAt(ev, acctData, tx); err == nil {
 		t.Fatalf("the climb landed on %v without the identity's history", set)
 	}
 }
@@ -111,15 +133,17 @@ func TestAuthoritySet_AnAuthorityAddedAfterExecutionIsNotRequired(t *testing.T) 
 	ev := &AuthorityEvidence{Block: 100, Accounts: []AccountHistory{adiHistory(t),
 		history(t, acctData, []string{acctBook, acctX},
 			chainEntry{20, &protocol.CreateDataAccount{Url: mustURL(t, acctData), Authorities: []*urlT{mustURL(t, acctBook)}}},
-			chainEntry{150, addAuthority(t, acctX)})}}
-	set, _, err := AuthoritySetAt(ev, acctData)
+			chainEntry{0, writeData("before")},
+			chainEntry{150, addAuthority(t, acctX)},
+			chainEntry{0, writeData("after")})}}
+	set, _, err := AuthoritySetAt(ev, acctData, entryOf(t, ev, acctData, 1))
 	if err != nil {
 		t.Fatal(err)
 	}
 	requireSet(t, set, acctBook)
 
-	ev.Block = 150
-	set, _, err = AuthoritySetAt(ev, acctData)
+	ev.Block = 160
+	set, _, err = AuthoritySetAt(ev, acctData, entryOf(t, ev, acctData, 3))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,8 +159,9 @@ func TestAuthoritySet_ARuleChosenByTheLiveSetIsNamed(t *testing.T) {
 	ev := &AuthorityEvidence{Block: 100, Accounts: []AccountHistory{adiHistory(t),
 		history(t, acctData, []string{acctX},
 			chainEntry{20, &protocol.CreateDataAccount{Url: mustURL(t, acctData)}},
-			chainEntry{30, addAuthority(t, acctX)})}}
-	set, decided, err := AuthoritySetAt(ev, acctData)
+			chainEntry{30, addAuthority(t, acctX)},
+			chainEntry{0, writeData("x")})}}
+	set, decided, err := AuthoritySetAt(ev, acctData, entryOf(t, ev, acctData, 2))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,13 +173,14 @@ func TestAuthoritySet_ARuleChosenByTheLiveSetIsNamed(t *testing.T) {
 
 func TestAuthoritySet_WhatCannotBeEstablishedIsRefused(t *testing.T) {
 	good := func() *AuthorityEvidence {
-		return &AuthorityEvidence{Block: 100, Accounts: []AccountHistory{adiHistory(t),
+		return &AuthorityEvidence{Block: 80 /* the transaction (entry 1) executes before the update at 90 */, Accounts: []AccountHistory{adiHistory(t),
 			history(t, acctData, []string{acctBook, acctX},
 				chainEntry{20, &protocol.CreateDataAccount{Url: mustURL(t, acctData), Authorities: []*urlT{mustURL(t, acctBook)}}},
 				chainEntry{0, &protocol.WriteData{Entry: &protocol.DoubleHashDataEntry{Data: [][]byte{[]byte("x")}}}},
 				chainEntry{90, addAuthority(t, acctX)})}}
 	}
-	if _, _, err := AuthoritySetAt(good(), acctData); err != nil {
+	tx := entryOf(t, good(), acctData, 1)
+	if _, _, err := AuthoritySetAt(good(), acctData, tx); err != nil {
 		t.Fatalf("the untampered evidence: %v", err)
 	}
 	for _, c := range []struct {
@@ -191,11 +217,26 @@ func TestAuthoritySet_WhatCannotBeEstablishedIsRefused(t *testing.T) {
 		}},
 		{"the live set", func(ev *AuthorityEvidence) { ev.Accounts[1].Live = ev.Accounts[1].Live[:1] }},
 		{"an entry index", func(ev *AuthorityEvidence) { ev.Accounts[1].Events[1].Index = 5 }},
+		{"the transaction's entry removed from the chain", func(ev *AuthorityEvidence) {
+			a := &ev.Accounts[1]
+			a.Events = append(a.Events[:1:1], a.Events[2:]...)
+			a.Entries = len(a.Events)
+			for i := range a.Events {
+				a.Events[i].Index = i
+			}
+		}},
+		{"an earlier UpdateAccountAuth recorded after the execution block", func(ev *AuthorityEvidence) {
+			// Move the update before the transaction on the chain while it keeps block 90 > execution block 50.
+			ev.Block = 50
+			a := &ev.Accounts[1]
+			a.Events[1], a.Events[2] = a.Events[2], a.Events[1]
+			a.Events[1].Index, a.Events[2].Index = 1, 2
+		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			ev := good()
 			c.tamper(ev)
-			set, _, err := AuthoritySetAt(ev, acctData)
+			set, _, err := AuthoritySetAt(ev, acctData, tx)
 			if err == nil {
 				t.Fatalf("tampered evidence replayed to %v", set)
 			}
@@ -248,9 +289,105 @@ func TestEvidenceAuthoritySetIsReplayed(t *testing.T) {
 		} {
 			f := loadFixture(t, name)
 			c.tamper(f.Evidence)
-			if _, err := VerifyEvidence(context.Background(), f.Evidence); err == nil {
+			if _, err := verifyAtStatedBlock(f.Evidence); err == nil {
 				t.Fatalf("%s: tampered %s verified", name, c.what)
 			}
 		}
+	}
+}
+
+// SPEC-C D-1: the set a transaction is judged against is the set BEFORE it executed. Each case below was judged
+// against a set including its own effect, or the effect of a later transaction of the same block, before the fix.
+
+// A transaction that is itself an UpdateAccountAuth removing an authority still needs that authority's vote: the
+// executor judges it against the set before it (core: the principal's state before execution).
+func TestAuthoritySet_D1_AnUpdateIsJudgedAgainstTheSetBeforeIt(t *testing.T) {
+	ev := &AuthorityEvidence{Block: 100, Accounts: []AccountHistory{adiHistory(t),
+		history(t, acctData, []string{acctBook},
+			chainEntry{20, &protocol.CreateDataAccount{Url: mustURL(t, acctData),
+				Authorities: []*urlT{mustURL(t, acctBook), mustURL(t, acctX)}}},
+			chainEntry{100, removeAuthority(t, acctX)})}}
+	set, _, err := AuthoritySetAt(ev, acctData, entryOf(t, ev, acctData, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireSet(t, set, acctBook, acctX)
+}
+
+// A removal recorded in the SAME block, after the transaction, did not govern it (weaker before the fix).
+func TestAuthoritySet_D1_ARemovalLaterInTheSameBlockDoesNotWeakenTheSet(t *testing.T) {
+	ev := &AuthorityEvidence{Block: 100, Accounts: []AccountHistory{adiHistory(t),
+		history(t, acctData, []string{acctBook},
+			chainEntry{20, &protocol.CreateDataAccount{Url: mustURL(t, acctData),
+				Authorities: []*urlT{mustURL(t, acctBook), mustURL(t, acctX)}}},
+			chainEntry{0, writeData("judged")},
+			chainEntry{100, removeAuthority(t, acctX)})}}
+	set, _, err := AuthoritySetAt(ev, acctData, entryOf(t, ev, acctData, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireSet(t, set, acctBook, acctX)
+}
+
+// An addition recorded in the same block, after the transaction, did not govern it either (stricter before the fix).
+func TestAuthoritySet_D1_AnAdditionLaterInTheSameBlockIsNotRequired(t *testing.T) {
+	ev := &AuthorityEvidence{Block: 100, Accounts: []AccountHistory{adiHistory(t),
+		history(t, acctData, []string{acctBook, acctX},
+			chainEntry{20, &protocol.CreateDataAccount{Url: mustURL(t, acctData), Authorities: []*urlT{mustURL(t, acctBook)}}},
+			chainEntry{0, writeData("judged")},
+			chainEntry{100, addAuthority(t, acctX)})}}
+	set, _, err := AuthoritySetAt(ev, acctData, entryOf(t, ev, acctData, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireSet(t, set, acctBook)
+}
+
+// An update earlier in the same block, before the transaction on the principal's chain, did govern it.
+func TestAuthoritySet_D1_AnUpdateEarlierInTheSameBlockApplies(t *testing.T) {
+	ev := &AuthorityEvidence{Block: 100, Accounts: []AccountHistory{adiHistory(t),
+		history(t, acctData, []string{acctBook},
+			chainEntry{20, &protocol.CreateDataAccount{Url: mustURL(t, acctData),
+				Authorities: []*urlT{mustURL(t, acctBook), mustURL(t, acctX)}}},
+			chainEntry{100, removeAuthority(t, acctX)},
+			chainEntry{0, writeData("judged")})}}
+	set, _, err := AuthoritySetAt(ev, acctData, entryOf(t, ev, acctData, 2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireSet(t, set, acctBook)
+}
+
+// On an identity the climb reaches, an UpdateAccountAuth in an earlier block applies, one in a later block does not,
+// and one in the execution block cannot be ordered against the transaction: the set is not established.
+func TestAuthoritySet_D1_AnAncestorUpdateInTheExecutionBlockIsNotEstablished(t *testing.T) {
+	evAt := func(identityUpdate int64) *AuthorityEvidence {
+		return &AuthorityEvidence{Block: 100, Accounts: []AccountHistory{
+			history(t, acctADI, []string{acctBook, acctX},
+				chainEntry{10, &protocol.CreateIdentity{Url: mustURL(t, acctADI), KeyBookUrl: mustURL(t, acctBook)}},
+				chainEntry{identityUpdate, addAuthority(t, acctX)}),
+			history(t, acctData, nil,
+				chainEntry{20, &protocol.CreateDataAccount{Url: mustURL(t, acctData)}},
+				chainEntry{0, writeData("judged")})}}
+	}
+	ev := evAt(99)
+	set, _, err := AuthoritySetAt(ev, acctData, entryOf(t, ev, acctData, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireSet(t, set, acctBook, acctX)
+
+	ev = evAt(101)
+	set, _, err = AuthoritySetAt(ev, acctData, entryOf(t, ev, acctData, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireSet(t, set, acctBook)
+
+	ev = evAt(100)
+	set, _, err = AuthoritySetAt(ev, acctData, entryOf(t, ev, acctData, 1))
+	var same SameBlockAuthUpdate
+	if !errors.As(err, &same) {
+		t.Fatalf("an identity update in the execution block gave %v, %v; want SameBlockAuthUpdate", set, err)
 	}
 }

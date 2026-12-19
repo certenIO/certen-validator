@@ -4,7 +4,11 @@
 //
 // An account's own authority set is written in exactly two ways, both on its main chain: by the transaction that
 // created it, and by UpdateAccountAuth. So it is replayed like a key page: from the creation entry through every
-// UpdateAccountAuth, taking the set as of the last one recorded at or before the execution block. The set that
+// UpdateAccountAuth, taking the set the transaction was judged against: the set BEFORE it executed (SPEC-C D-1). On
+// the principal's own chain the transaction is an entry, so that is the set after the entries that precede it. On
+// another account's chain (an identity the climb reaches, or a parent a pre-Baikonur creation copied from) only
+// blocks order entries against the transaction: an UpdateAccountAuth in an earlier block applies, one in a later
+// block does not, and one in the SAME block cannot be ordered from the chain, so the set is not established. The set that
 // governed a transaction is the principal's own if it has one, else the nearest identity above it with one (core
 // create_utils.go).
 //
@@ -28,6 +32,7 @@ package govvote
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -187,10 +192,11 @@ func NeedsBlock(index int, txn *protocol.Transaction) bool { return needsBlock(i
 
 // replayedAccount is an account's history, decoded and bound.
 type replayedAccount struct {
-	url    *url.URL
-	txns   []*protocol.Transaction
-	blocks map[int]int64
-	live   *protocol.AccountAuth
+	url     *url.URL
+	txns    []*protocol.Transaction
+	entries []string // each entry's hash, lower-case hex
+	blocks  map[int]int64
+	live    *protocol.AccountAuth
 }
 
 func bindAccount(h AccountHistory) (*replayedAccount, error) {
@@ -231,6 +237,7 @@ func bindAccount(h AccountHistory) (*replayedAccount, error) {
 			return nil, fmt.Errorf("entry %d (%v) carries a block that decides nothing", i, txn.Body.Type())
 		}
 		ra.txns = append(ra.txns, txn)
+		ra.entries = append(ra.entries, strings.ToLower(e.EntryHash))
 	}
 	for _, a := range h.Live {
 		au, err := url.Parse(a.URL)
@@ -246,9 +253,10 @@ func bindAccount(h AccountHistory) (*replayedAccount, error) {
 	return ra, nil
 }
 
-// AuthoritySetAt is the set that governed a transaction on principal at ev.Block, replayed from ev alone, and the
-// accounts whose part of it rests on the network's present set (sorted).
-func AuthoritySetAt(ev *AuthorityEvidence, principal string) ([]AccountAuthority, []string, error) {
+// AuthoritySetAt is the set that governed the transaction txHash (hex) on principal, executed at ev.Block, replayed
+// from ev alone - the set before the transaction executed - and the accounts whose part of it rests on the network's
+// present set (sorted). The transaction must be an entry of the principal's main chain in the evidence.
+func AuthoritySetAt(ev *AuthorityEvidence, principal string, txHash string) ([]AccountAuthority, []string, error) {
 	if ev == nil {
 		return nil, nil, fmt.Errorf("no authority set evidence")
 	}
@@ -264,11 +272,31 @@ func AuthoritySetAt(ev *AuthorityEvidence, principal string) ([]AccountAuthority
 		}
 		accounts[key] = ra
 	}
-	r := &authReplay{accounts: accounts, decided: map[string]bool{}}
 	u, err := url.Parse(normalizeAccURL(principal))
 	if err != nil {
 		return nil, nil, fmt.Errorf("principal %q: %w", principal, err)
 	}
+	pkey := CanonicalAccSpelling(u.String())
+	pa, ok := accounts[pkey]
+	if !ok {
+		return nil, nil, fmt.Errorf("the evidence carries no history for the principal %v", u)
+	}
+	txIndex := -1
+	for i, h := range pa.entries {
+		if h != "" && strings.EqualFold(h, txHash) {
+			txIndex = i
+			break
+		}
+	}
+	if txIndex < 0 {
+		return nil, nil, fmt.Errorf("the transaction %s is not an entry of %v's main chain in the evidence, so the set "+
+			"before it cannot be told", short(txHash), u)
+	}
+	if txIndex == 0 {
+		return nil, nil, fmt.Errorf("the transaction %s is the entry that created %v, which had no set before it",
+			short(txHash), u)
+	}
+	r := &authReplay{accounts: accounts, decided: map[string]bool{}, principal: pkey, txIndex: txIndex}
 	set, err := r.climb(u, ev.Block)
 	if err != nil {
 		return nil, nil, err
@@ -282,9 +310,11 @@ func AuthoritySetAt(ev *AuthorityEvidence, principal string) ([]AccountAuthority
 }
 
 type authReplay struct {
-	accounts map[string]*replayedAccount
-	decided  map[string]bool
-	depth    int
+	accounts  map[string]*replayedAccount
+	decided   map[string]bool
+	depth     int
+	principal string // canonical spelling
+	txIndex   int    // the governed transaction's entry on the principal's main chain
 }
 
 // climb is core's: the account's own set, else the next identity up.
@@ -352,13 +382,21 @@ func (r *authReplay) accountAuthAt(u *url.URL, block int64) (*protocol.AccountAu
 		err           error
 	}
 	var candidates []outcome
+	before := -1
+	if CanonicalAccSpelling(u.String()) == r.principal {
+		before = r.txIndex
+	}
 	for _, inherit := range []bool{false, true} {
 		initial, err := r.createdAuth(ra, inherit)
 		if err != nil {
 			candidates = append(candidates, outcome{err: err})
 			continue
 		}
-		atBlock, head, err := ReplayAccountAuth(u, initial, ra.txns, ra.blocks, block)
+		atBlock, head, err := ReplayAccountAuth(u, initial, ra.txns, ra.blocks, block, before)
+		var same SameBlockAuthUpdate
+		if errors.As(err, &same) {
+			return nil, nil, err // the same whichever rule created the account
+		}
 		candidates = append(candidates, outcome{atBlock: atBlock, head: head, err: err})
 	}
 
@@ -473,10 +511,35 @@ func CreatedAuth(u *url.URL, txn *protocol.Transaction) (*protocol.AccountAuth, 
 	return auth, nil
 }
 
-// ReplayAccountAuth applies every UpdateAccountAuth on the account's chain, and returns the set as of block - after
-// the last one recorded at or before it - and after the final entry. blocks holds each UpdateAccountAuth's block.
+// SameBlockAuthUpdate is an UpdateAccountAuth on an account other than the transaction's principal, recorded in the
+// block the transaction executed in: whether it took effect before the transaction cannot be told from the chain.
+type SameBlockAuthUpdate struct {
+	Account string
+	Entry   int
+	Block   int64
+}
+
+func (e SameBlockAuthUpdate) Error() string {
+	return fmt.Sprintf("the updateAccountAuth at entry %d of %s was recorded in block %d, the block the transaction "+
+		"executed in; whether it took effect before the transaction cannot be told from the chain, so the set is not "+
+		"established", e.Entry, e.Account, e.Block)
+}
+
+// ReplayAccountAuth applies every UpdateAccountAuth on the account's chain, and returns the set a transaction was
+// judged against - the set before it executed (SPEC-C D-1) - and the set after the final entry. blocks holds each
+// UpdateAccountAuth's block.
+//
+// before >= 0: the transaction is entry `before` of this chain (it is the account's principal); the set is the one
+// after the entries that precede it, whatever their blocks. A transaction that is itself an UpdateAccountAuth is
+// judged against the set before it.
+//
+// before < 0: the transaction is not on this chain and executed at block; an UpdateAccountAuth recorded before block
+// applies, one after it does not, and one recorded AT block is a SameBlockAuthUpdate.
 func ReplayAccountAuth(u *url.URL, initial *protocol.AccountAuth, txns []*protocol.Transaction, blocks map[int]int64,
-	block int64) (*protocol.AccountAuth, *protocol.AccountAuth, error) {
+	block int64, before int) (*protocol.AccountAuth, *protocol.AccountAuth, error) {
+	if before >= len(txns) {
+		return nil, nil, fmt.Errorf("the transaction is entry %d of %v, whose chain has %d entries", before, u, len(txns))
+	}
 	auth := initial.Copy()
 	atBlock := auth.Copy()
 	for i := 1; i < len(txns); i++ {
@@ -497,8 +560,24 @@ func ReplayAccountAuth(u *url.URL, initial *protocol.AccountAuth, txns []*protoc
 				"applied it without error", i, u, err)
 		}
 		auth = next
-		if at <= block {
+		switch {
+		case before >= 0:
+			// The transaction's own entry orders this one; its block must agree with the execution block.
+			if i < before && at > block {
+				return nil, nil, fmt.Errorf("the updateAccountAuth at entry %d of %v precedes the transaction (entry %d) "+
+					"but is recorded at block %d, after the execution block %d", i, u, before, at, block)
+			}
+			if i > before && at < block {
+				return nil, nil, fmt.Errorf("the updateAccountAuth at entry %d of %v follows the transaction (entry %d) "+
+					"but is recorded at block %d, before the execution block %d", i, u, before, at, block)
+			}
+			if i < before {
+				atBlock = auth.Copy()
+			}
+		case at < block:
 			atBlock = auth.Copy()
+		case at == block:
+			return nil, nil, SameBlockAuthUpdate{Account: u.String(), Entry: i, Block: at}
 		}
 	}
 	return atBlock, auth, nil

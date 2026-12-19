@@ -446,7 +446,10 @@ func requireBoundReceipt(r ReceiptData, messageHash string) error {
 // (chain/create_utils.go setInitialAuthorities, V2Baikonur). So the walk climbs
 // from the principal, and at each account requires that its own set did not
 // change after the execution block.
-func (g1 *G1Layer) authoritySetAtExec(ctx context.Context, account string, execMBI int64,
+//
+// The set is the one the transaction txHash was judged against: the set BEFORE it executed (SPEC-C D-1, see
+// g1_account_auth.go). txHash is an entry of the principal's own chain; on every identity above it only blocks order.
+func (g1 *G1Layer) authoritySetAtExec(ctx context.Context, account string, execMBI int64, txHash string,
 	rec *accountHistories) ([]AccountAuthority, error) {
 	u, err := url.Parse(normalizeAccURL(account))
 	if err != nil {
@@ -457,7 +460,11 @@ func (g1 *G1Layer) authoritySetAtExec(ctx context.Context, account string, execM
 	for step := 0; step <= strings.Count(u.String(), "/"); step++ {
 		// This account's own set as of execution, replayed from its chain
 		// (g1_account_auth.go).
-		auth, err := g1.accountAuthAt(ctx, u, execMBI, rec)
+		onChain := ""
+		if step == 0 {
+			onChain = txHash // the principal: the transaction is an entry of its chain
+		}
+		auth, err := g1.accountAuthAt(ctx, u, execMBI, rec, onChain)
 		if err != nil {
 			return nil, err
 		}
