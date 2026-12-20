@@ -125,6 +125,9 @@ func DecodeKernelPayload(item []byte, kind uint8, kernel20 [20]byte, network uin
 	}
 	cb := &ControlBody{Salt: [32]byte(w(4))}
 	want := 6 + 2*int(m)
+	if n < want { // before the ops are read: anybody can write such a payload
+		return nil, payloadErr("a CONTROL payload with %d ops is at least %d words, not %d", m, want, n)
+	}
 	seen := map[[32]byte]bool{}
 	for i := 0; i < int(m); i++ {
 		op, ok := small(w(6+2*i), 1)

@@ -132,6 +132,26 @@ func TestKernelPayloadsTheKernelWouldRefuseYieldNoLeaf(t *testing.T) {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
+	// Every length that stops short of the ops or of the added record, for every op count: refused, never a panic (found by fuzzing, MA 2026-12-12).
+	for _, whole := range [][]byte{ctl([]OpID{{Op: OpAdd, ID: rec.ID(testNetwork)}, {Op: OpRemove, ID: [32]byte{1}}}, rec), ctl([]OpID{{Op: OpRemove, ID: [32]byte{1}}, {Op: OpRemove, ID: [32]byte{2}}}, EmptyRecord())} {
+		if _, err := DecodeKernelPayload(whole, KindControl, kernel20(addr), testNetwork); err != nil {
+			t.Fatal(err)
+		}
+		for words := 0; 32*words < len(whole); words++ {
+			for ops := byte(0); ops <= KernelOps; ops++ {
+				b := append([]byte(nil), whole[:32*words]...)
+				if words > 5 {
+					b = set(b, 5, ops)
+				}
+				if words == 6 && ops == 0 { // a CONTROL that changes nothing is whole at six words
+					continue
+				}
+				if _, err := DecodeKernelPayload(b, KindControl, kernel20(addr), testNetwork); !errors.Is(err, ErrKernelPayload) && !(words == 8 && ops == 1) {
+					t.Fatalf("%d words, %d ops: %v", words, ops, err)
+				}
+			}
+		}
+	}
 	// A record whose power slot has no key: (0, 0) is not on the curve, so it never decodes.
 	noKey := rec
 	noKey.Keys[0] = mnjubjub.Point{}
