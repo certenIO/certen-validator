@@ -56,8 +56,33 @@ func TestSet5ManifestPinsEveryFileAndTheEmbeddedPinsDigest(t *testing.T) {
 	if m.Set != SetName5 || m.Format != "certen-base-posted-vectors/1" || len(m.Cases) < 14 {
 		t.Fatalf("set %q format %q with %d cases", m.Set, m.Format, len(m.Cases))
 	}
-	if m.Pins != publishedPinsDigest5 || finality.PinsSHA256 != publishedPinsDigest5 {
-		t.Fatalf("the set was judged under pins %s, the verifier embeds %s", m.Pins, finality.PinsSHA256)
+	if m.Pins != publishedPinsDigest5 {
+		t.Fatalf("the set was judged under pins %s, the manifest says %s", publishedPinsDigest5, m.Pins)
+	}
+	// VR-F50: the verifier now embeds an extension of the pins the set was judged under (V2_SPEC_S7 4.3), not those pins themselves:
+	// the published file is kept byte for byte, it hashes to the manifest's digest, and Extend accepts the embedded file over it, so
+	// every value the set was judged under is unchanged (the root and every non-ledger field) and only ledger entries were appended.
+	old, err := os.ReadFile(filepath.Join("..", "testdata", "pins_published_9f4fc10f", "finality-pins.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if FileSHA256(old) != m.Pins {
+		t.Fatalf("the published pins file hashes to %s, the set was judged under %s", FileSHA256(old), m.Pins)
+	}
+	base, err := finality.ParsePinsOverride(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	links, err := finality.EmbeddedLedgerLinks()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ext, err := base.Extend(finality.EmbeddedPinsBytes(), links)
+	if err != nil {
+		t.Fatalf("the embedded pins %s do not extend the pins the set was judged under: %v", finality.PinsSHA256, err)
+	}
+	if h, _ := ext.Identity(); h != finality.PinsSHA256 {
+		t.Fatalf("the extension hashes to %s, the verifier embeds %s", h, finality.PinsSHA256)
 	}
 	listed := map[string]bool{"manifest.json": true, "MANIFEST.sha256": true, ".gitattributes": true}
 	for name, h := range m.Files {
@@ -70,7 +95,7 @@ func TestSet5ManifestPinsEveryFileAndTheEmbeddedPinsDigest(t *testing.T) {
 		}
 		listed[name] = true
 	}
-	err := filepath.Walk(setDir5, func(p string, info os.FileInfo, err error) error {
+	err = filepath.Walk(setDir5, func(p string, info os.FileInfo, err error) error {
 		if err != nil || info.IsDir() {
 			return err
 		}

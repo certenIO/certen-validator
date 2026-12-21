@@ -53,19 +53,24 @@ const e2eData = "testdata/finality_e2e_pos1"
 type e2eLeg struct {
 	name   string // row name
 	settle string // recorded Settlement file (name when empty): a second row may judge the same block with other evidence
-	// embeddedVerifies: the evidence is anchored at the root pin the EMBEDDED pins hold, so it verifies under them as well.
+	// embeddedVerifies: the evidence is anchored at the root pin (period 1378), so it verifies under the root-only ledger of the
+	// published pins 9f4fc10f as well.
 	embeddedVerifies bool
-	kind             string
-	level            finality.Level
-	chain            uint64
-	register         func(*finality.Registry) error
-	pins             *finality.Pins
-	evidence         []byte
-	expect           string // the vector's own canonical verdict text
-	render           func(finality.Verdict) string
-	legHash          string // the vector's leg block hash
-	sibling          finality.Level
-	siblingKnd       string
+	// extendedRefusal: "" when the evidence verifies under the EMBEDDED pins, whose Sepolia ledger VR-F50 extended to period 1445, with
+	// the vector's verdict; otherwise the named state it is refused with there (evidence anchored at a block_root checkpoint of a period
+	// the ledger now holds by its committee_root only is finality_pin_unknown, ethl1.PinUnknown).
+	extendedRefusal string
+	kind            string
+	level           finality.Level
+	chain           uint64
+	register        func(*finality.Registry) error
+	pins            *finality.Pins
+	evidence        []byte
+	expect          string // the vector's own canonical verdict text
+	render          func(finality.Verdict) string
+	legHash         string // the vector's leg block hash
+	sibling         finality.Level
+	siblingKnd      string
 }
 
 func repoPath(parts ...string) string {
@@ -245,7 +250,7 @@ func e2eLegs(t *testing.T) []e2eLeg {
 			}
 			out = append(out, e2eLeg{name: "arb_final_real", kind: arbfinal.KindName, level: finality.LevelFinalized, chain: finality.ChainArbitrumSepolia, register: arbfinal.Register,
 				pins: p, evidence: readFileT(t, filepath.Join(dir, "evidence", v.Evidence)), expect: v.Expect, render: finalizedRender, legHash: v.Leg.Hash,
-				sibling: finality.LevelL1Posted, siblingKnd: arbposted.KindName})
+				sibling: finality.LevelL1Posted, siblingKnd: arbposted.KindName, extendedRefusal: "finality_pin_unknown"})
 			found = true
 		}
 		if !found {
@@ -483,24 +488,38 @@ func TestFinalityE2EPositiveEveryKindThroughTheDatabase(t *testing.T) {
 				t.Fatalf("the verdict through the database and proofverify differs from the vector's canonical verdict\n got: %.600s\nwant: %.600s", got, l.expect)
 			}
 			row.headline, row.verdict = rep.Headline.String(), "equals the vector's expect ("+strconv.Itoa(len(got))+" B canonical)"
+			// The same evidence under the root-only ledger of the published pins 9f4fc10f (what the proofverify command embedded until
+			// VR-F50): it holds the root pin (period 1378) only, so evidence anchored beyond it is not established and is the named
+			// finality_ledger_behind, never a weaker level; evidence anchored at the root pin (eth_legacy) verifies, with the vector's verdict.
+			repR := realOnly.Verify(leg.chain, leg.s, carried, parsed.Addenda, rootOnlyPublishedPins(t))
+			if es := repR.Levels[l.level]; l.embeddedVerifies {
+				if es.Status != finality.StatusVerified || es.Verdict == nil || l.render(*es.Verdict) != l.expect || repR.Headline != l.level {
+					t.Fatalf("%s under the root-only pins: headline %s %+v", l.name, repR.Headline, es)
+				}
+				row.embedded = "root-only: verified (anchored at the root pin 1378), verdict equals the vector's"
+			} else {
+				if es.Status != finality.StatusRefused || es.State == nil || !strings.Contains(es.State.Error(), "finality_ledger_behind") || repR.Headline != finality.LevelIncluded {
+					t.Fatalf("%s under the root-only pins: want the named finality_ledger_behind, got headline %s %+v", l.name, repR.Headline, es)
+				}
+				row.embedded = "root-only: " + es.State.Error()
+			}
+			// And under the EMBEDDED pins (what the proofverify command uses), whose ledger runs to period 1445: the legs anchored in it
+			// verify with the vector's own verdict; a block_root anchor of a period it holds by committee only is the named pin_unknown.
 			emb, perr := finality.EmbeddedPins()
 			if perr != nil {
 				t.Fatal(perr)
 			}
 			repE := realOnly.Verify(leg.chain, leg.s, carried, parsed.Addenda, emb)
-			// The same evidence under the EMBEDDED pins (what the proofverify command always uses): the embedded Sepolia ledger holds the
-			// root pin (period 1378) only, so evidence anchored beyond it is not established and is the named finality_ledger_behind,
-			// never a weaker level; evidence anchored at the root pin (eth_legacy) verifies, with the vector's own verdict.
-			if es := repE.Levels[l.level]; l.embeddedVerifies {
+			if es := repE.Levels[l.level]; l.extendedRefusal == "" {
 				if es.Status != finality.StatusVerified || es.Verdict == nil || l.render(*es.Verdict) != l.expect || repE.Headline != l.level {
 					t.Fatalf("%s under the embedded pins: headline %s %+v", l.name, repE.Headline, es)
 				}
-				row.embedded = "verified (anchored at the root pin 1378), verdict equals the vector's"
+				row.embedded += "; embedded: verified, verdict equals the vector's"
 			} else {
-				if es.Status != finality.StatusRefused || es.State == nil || !strings.Contains(es.State.Error(), "finality_ledger_behind") || repE.Headline != finality.LevelIncluded {
-					t.Fatalf("%s under the embedded pins: want the named finality_ledger_behind, got headline %s %+v", l.name, repE.Headline, es)
+				if es.Status != finality.StatusRefused || es.State == nil || !strings.Contains(es.State.Error(), l.extendedRefusal) || repE.Headline != finality.LevelIncluded {
+					t.Fatalf("%s under the embedded pins: want the named %s, got headline %s %+v", l.name, l.extendedRefusal, repE.Headline, es)
 				}
-				row.embedded = es.State.Error()
+				row.embedded += "; embedded: " + es.State.Error()
 			}
 			rows = append(rows, row)
 
@@ -552,4 +571,20 @@ func TestFinalityE2EPositiveEveryKindThroughTheDatabase(t *testing.T) {
 			}
 		})
 	}
+}
+
+// rootOnlyPinsPath is the pins file 9f4fc10f, embedded until VR-F50 extended its Sepolia ledger, kept byte for byte.
+var rootOnlyPinsPath = filepath.Join("..", "..", "pkg", "finality", "testdata", "pins_published_9f4fc10f", "finality-pins.json")
+
+func rootOnlyPublishedPins(t *testing.T) *finality.Pins {
+	t.Helper()
+	raw := readFileT(t, rootOnlyPinsPath)
+	if s := sha256.Sum256(raw); hex.EncodeToString(s[:]) != "9f4fc10feca95909272c9f6eaef1a38d7a06110cfead0a88cb79e8ffd7a3d1cf" {
+		t.Fatalf("the published root-only pins fixture hashes to %x", s)
+	}
+	p, err := finality.ParsePinsOverride(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
 }

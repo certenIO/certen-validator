@@ -235,6 +235,798 @@
         "link_sha256": "e55bc5ef6ede9cf7b1f09ba302d1723001bd03268672f2dd4875c8c38889c81d",
         "period": 1378,
         "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0xeca0dc8f9795664e3b6ed51bd7bdadd916fc41637d4eb2ba1d789a5d1d38096b",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "lc_update:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "20a6127c6dcc8cbfb38fdf4b9fbc4adf91ea2d5ea102a6004285ed89872b59bc",
+        "period": 1379,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0xcc041cf91f82373e5e16d5a890ecef952080a430c2640bee7810bea7934ded46",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "b99effe5b9f8425fd7f7acfd1e76d49d96560d360e30bf960a0d039187aa5fa8",
+        "period": 1380,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0xe86270e383ab11aa669434e882f9008fe2ec682ef785bf611fab677cc922c822",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "3c202185023bef0630ea537b754cef8bfa825ced747fcab357ef0274d0615096",
+        "period": 1381,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0x95b74d051c4c5a5d46f9ba68f20b367e8bf3bbe45ab7ea678209539db160a9f2",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "b440e98b72d4966772a0f339d11f080bfd1bfad9ef7db18d891e43b016932074",
+        "period": 1382,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0x35a40c75345e291dd57db169c2b9ff40aa6982354e2283bb591a0c505f18a860",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "88b5ea6300827102512e0a5cfc09167a19e507db5fed80a20968d4dd8f5837be",
+        "period": 1383,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0xc0b82c1173b30ef46b8ff7d46ba165dabf4c8e2a479cac5b3f4d74899af4c55f",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "883c2878247f1e36891ff8920652f4c5fd32a93ec57482d7c01d0663453538a4",
+        "period": 1384,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0x5087a97fd2d8f1034f40e69d3eb54abda117196e95440cf22ca94b62bfb06bb5",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "d199b88c3f5cf80aefc5367b3e2bd22c1dc27117c8dfaaff296cce7e287b6228",
+        "period": 1385,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0xe5c865dc0a4bcafad6ee029dc98e33822098e5df2f50e9b87bebfb6c5dfdab04",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "b4184f5326a95ebf08ac155acbffc577f521b59e39e9ebf4d04ca87d669f8a83",
+        "period": 1386,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0xae4a70ef55e850d628822e6f7e87bf5b42acbcd90561b7cf3032d70b0d329539",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "5d2eaccbbd088846986d282e7f13f5269d523b935fc6f43fadada724863cb4d0",
+        "period": 1387,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0xd2e3cd3b3569bd743bb520188491d1688c98f29f0f6829de4e1abf268c75b0a5",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "e2f86478dbf0e1e3e16f491e36c33f69140d4a440d903aab6b1032b61a543ad0",
+        "period": 1388,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0x24b49c0a2a62ce55324997b8aea8149060e9e57459a6c3c4c4bba78573643986",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "109d96acdce81d2dd10f5daffdd413c410a52ebfe48d807219dbe46bba6405b9",
+        "period": 1389,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0x343e466c91eb25084bf4a64d15a00ebddb0a2e1703aec4b7f5734ae344aba5ee",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "c62cb0ce9c6f5c3a3452bec015665a150b29b20796aa6421919f374983b4be42",
+        "period": 1390,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0xe0a6ede4f641fa171bd6cdca25356f98b48039fbe01454685ea4b234ace4fac9",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "ea25e10e8ceab99407290f671513f5702dc153abf5b3e8702649029b435a2b8d",
+        "period": 1391,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0x8cd46d3d63d19184d7cb71e58fa376fdbca2d59bc46d2b02db7d37673decf5af",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "27e7f7ae53eb27106acf5f99798c0f053cb4ec416c650d65b47174cb6b65c119",
+        "period": 1392,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0x827cc35b6e6fda5f987d7c04634679f14a6bc4a7675ee49b5698a7e161c10545",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "7670a0430ca02b3728b5608eda852f5673a93c28ae8dd7fad9431ad14198cea8",
+        "period": 1393,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0x4a78da380b71e504704baaf449b8b79f7c8675089a32cf4681a0cecbbf2dec9f",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "60ff17567f00c843fbad29dc03947332e99295a17c11f9d0526665d561635428",
+        "period": 1394,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0x19aa4e7fb83dce3b33a7c7b609824814b776daa301be7868822128d630a065d2",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "98e09dfa5e3a31ba1395742154df9151e832a6ac11f9a606e717f60fd1f9e320",
+        "period": 1395,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0xebd8d0a0092a4e1e6469415653dd8a76cd5c21c8bb3e4413055cc5bff35ae12a",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "ffcde50dc0404c5105997174fb5c3b1158ef3e5b83c91ceca23b0a949c92ddfc",
+        "period": 1396,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0xf07456bc771db1ece15d0531616280cde91100685b9b9c1d98a3f32323003a93",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "785b1d77c8342675c5d438716ced7e6a715ee9f0d6030e8d4645a3b3f3283ae8",
+        "period": 1397,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0x47683ac720d57070339053d03fc6b45eb1cc546c9a41ff66d68ae2968bc10395",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "f44eb646dccf518ed585e9379e38b9535f4d182234bab9bd94494d955d0bb95e",
+        "period": 1398,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0xa2837f9a03c83a3923d07d0c390e8c2e03c1aa44bf5d6e27405c3d4df46b2c53",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "90717f09108711e83291e0f64b821c622502ca06ff736da9e54a574334ba9711",
+        "period": 1399,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0xd284387717d1acc14c7478298cdcacbfd529c1a7f609481776eb650e2f0b6007",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "c8b7a9e32a0105ccec98d9db3d3d917714a7e2876e7ecb71152272c3452ae6d3",
+        "period": 1400,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0xdf8696a381cf9b5a5bda6c99a88e8519fa634d7dc70460517d3f0a391fa2ea2b",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "f3ce460da15822b6b79c1a64b7ecb83f4b01a438cdd26892df4e4dd6d3687f6a",
+        "period": 1401,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0xcc11979ce0f27ae6b6f4500eb672567c7d9e7fa4b24592305799b854e57faed6",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "5830da97661e4fed06e35888167e285bb8a4f819696c578839c65f6496c091b6",
+        "period": 1402,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0xeecb4293bf3810731977c71a4338197a3cf167c7ca3dd8056ceee923cda9a1e3",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "4c7222d77de6e4d0bf84c950bb6aff9f7cd33e151fe294a79bb5b576f861710b",
+        "period": 1403,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0xdbf557ec8ad6067902a07acd13e99d31a6d5306ad5a0c4abcdcd257f960f0254",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "847e55507060ef80f656e174d7dae180f964f38b946acd60f70eb37f285d8037",
+        "period": 1404,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0x219466b738de8565a6b1f89661c1d2028d0996e6fe5cf8acfbc65b7c452a4d3f",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "e8b9a0a82b9dec4fc4d81d36bd8bdf726eb76f7bcd266dc802d54077a12c9a75",
+        "period": 1405,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0xa5c59b43b69a93cdcd55b451b035490e3d895d00c407b6326e9db9f1aca1156c",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "d83b873cf64a21523e679c10c068f9a3ac8c33c46a8186b0955a96219136eea3",
+        "period": 1406,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0x14eb65b3e3344715ba4d4be672096be33ff8c25bd4b02df494c8db9d3fa08f68",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "d492f62af9ab9c4b0df5eaadb9c69dfd3817a357a5f838b34909947591c18d11",
+        "period": 1407,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0xc04c88c78467f8190c0e3c70ae6306a10c2e5725295a8894bacac580b156eaa0",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "eedba6e9a3b853d2b2de422fe2ea04e05e332e68f586851bb5681d03c81014b5",
+        "period": 1408,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0x2e9d359d79f40d0bd65eb738332cd9d9d1999a23f741e996e3e0766d6c37babc",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "acd6031e07f5122a4d12d4fe4711ef900744db994faef152024c4958cc626b99",
+        "period": 1409,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0x675c1d506799f006dcfc0c762b454b2b9024344cd524d68825d81c4493b92e01",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "2c33ada09c5b0b4cf8f00b1821fdea3545bc4b7f64a5f12948ea2f43df085e44",
+        "period": 1410,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0x96276b818c8fbe236ff407c41862917eee9df7c7a5c6863af18f212fc90f51e1",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "c49f110f8f9f71054de51a6c4e3268d42291fcfd6d77f7caf6ea727af5cc50ad",
+        "period": 1411,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0x639d947c7577e2a190df4e4bde91c7930c19e3b2ab98a8962c019399069409d8",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "28bcad6ca2efd2029b0a74af35bd4491d508064bb49aba51a9f5d3afbe7713e3",
+        "period": 1412,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0x940d36314d187b92cd161ba6ae53a42af583c62cc596461820443a5b4b5672bd",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "bbb120067eadf7f086c09ec56ca0549e33fbae438317cf4135cf813524c1e783",
+        "period": 1413,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0x118451313647fa9bd3b3625acb62c95fa78be9a49ebcd550505becc08d2a0806",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "9605806e11842efa64a7f36867d077fb1d3ed1946776285ed989998576c534db",
+        "period": 1414,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0xe26c41aa24b47475fc7681845515d4bd73d19680c180bebc5de5007c23f6eb16",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "c03b0581a700de43cfefec5582e51589f507a7de570e7384092ebb032249284e",
+        "period": 1415,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0x7d1c54aebc16ca0ec7bb7fec8f08f48eedbd26d01104b2daa1ee41a4a11c02b8",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "bf7abe77b6ed15dd3736a2a051bdc1054c3b2f33ef8717ae9a8708f82031d08e",
+        "period": 1416,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0x58952361b92749074eb223a2edbffc8c83138e16465d922e3a39a60111a85947",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "dd6d4b2726d8e385a69d6ee87802fc15aae194f1824dec282d2ee7831268c259",
+        "period": 1417,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0xaa2097fe60e62acaf3221f1e2d21a6839932c4a34c0cf3a8969398cdb30addff",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "87c69d54c931521f7543c92bda4dd413559c156641807f2160b391d77dafd031",
+        "period": 1418,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0xe7d53df17c5539fce927c9b218954ffaa6d9eeec426c0aab6638f8b5c06fa428",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "b5e2bf6f1b94223430e36ad807c2d6977ca5fab3a99d991ff330494b1d5f75d9",
+        "period": 1419,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0xee4d7de0de27fae4093b84de15ccac1c45750292b7b27b20046449243db187f7",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "a08c4d1bd4f4dd20f2bab4d8c4c5e125c517be0e9b7472c8f5f8d4abf495bacb",
+        "period": 1420,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0x99cacb111bb722d32689ca4b8c017d4f05dd053171cc363bd43463c39f299dbc",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "a411d11a0a46820d230061085c8d521743b1e7fa7f8236b4389b7be7af98aa13",
+        "period": 1421,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0x4e07f9da3838989cea9b3059329d5382fe7c78bade42bc99f819340194f3e671",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "789fde507b58e8b9dcb50a35d0a60bf4c8ed93c856a96e514aaa249ad4836bc6",
+        "period": 1422,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0xcad1d236312ae8f9518550c8bd6346457db37345743da2066591d588a777dffc",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "a4b2ab67bed059ce2f3c3bb34e5f7f3572dc66d98254dbb977b715873e61ca38",
+        "period": 1423,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0x83b582746f9752efd69c1a9c3d57305feba61587647b70ac150ee64929e97c91",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "a6e59ac8282c455ec714bfb50c71035df04097710577d69fd95eaf9eff338bc6",
+        "period": 1424,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0x356bc0abbc22c4255c84fca6962920a22827450b029c8864f8f4d8a86f19e6c2",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "73f72e33687df954b083842fea497b4397d6b2111c8a016133d6b75b0cde0009",
+        "period": 1425,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0x6a121dd2a1f12eebf5df68b1186ffbde1e82e314ec11fdcf6f531328a4dc4c4f",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "7a2b85605c485303e3d27ede28c07d92517406bb08ed8198fa2c196c8e088a42",
+        "period": 1426,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0xcad0cea8be7d59b368c79edec2cea4432a7bd65348cdb43bd86fe1e7e7f6a149",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "6a6c64d633d8221e7d797d6e1a768fa34141d5169528519f4c10cd81db030f2b",
+        "period": 1427,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0x4f63e12cf8e78d766b29fcedfcb51da20e48d10cb2c435a7ae4e7ad48daaf65f",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "88c56bc4065d2743902114f3e00d0e1317b90d78bb81b3cf7d28937309e85ef4",
+        "period": 1428,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0xcabb504464dfde0df34ec8c691f8939157dde6712ec22db611935f9d8d2ce99b",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "7c6627271a42769186103955ab7e2c2a49e77987b609fc1b1da5b49b42120972",
+        "period": 1429,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0xa488493752a659235ca1b9d2217e764c36e4ae67cadd480db4263fc37a4012dd",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "ee9ce04597e157aad8b14a22ed70772cc8f5c71771576f759259353b3889001a",
+        "period": 1430,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0xdba4d57995eb638a085919e1ba6b23a03bc94a1d141fa266c0c573d70e388a7c",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "b769568e3899959904155630f0f301162b074e65b6308c506a00e6e5eaf46db6",
+        "period": 1431,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0x1b20b8345c6b4656da50152f73f161950726f9bef01c9af73df01fa5f7d60912",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "0a79fbed5c337b59d1150f044ff5e6463bd9ef2b007687abce9dc6bac761d851",
+        "period": 1432,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0x6f033237ba8bccb1d99e9b948c434ee731b772aa910ca3e675e500295cc01251",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "e219ad607e30b5746e4240be77de7d9de083dc68b3d65434d8ce2f62d1519f70",
+        "period": 1433,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0x6e95c54b54eb3ae3ba89f73ae6a4ff9ba3bd841d0b88b895be57e7a4e87ce4ec",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "b591a4299d925f8af360987784460686b65c36c3d075657ed9f8997932316dc1",
+        "period": 1434,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0x559970f710353887709cc101f94a8418e287fe78108c2575925eab97abf358d0",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "cf30a6a148421a78d0fb2a7ebfe8bf533b3ba317de70d9c1fe9c3a3fda9a2d07",
+        "period": 1435,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0x475199206370419efb53bcc1736b41daa6d11b19455941ff0934947d90e3ca87",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "82261536f042e87b17a9ee691dea5de9af73c9010b19785d0a2563e693fad149",
+        "period": 1436,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0x8e2d51f4928079067a0d214c94535039bfafb970344c0f1c0d699f6716ef1241",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "945a512aaed5e2f54b9deba7211b14d53ef724c3fbd50f76a4cf574628ae8fd5",
+        "period": 1437,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0xfe6febf90379d401c182c7f3f09190267033a2e5e7a50226620b8202748720e9",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "168e2b42415b2a4553607b1fb01e02c6a98a3e4881fdfb95bb56fb6c498e5417",
+        "period": 1438,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0xfa09b599598c6a31a5c5b724d1fbceb9635e970d943df11044cfbed2dbe680cb",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "9d5a22134a86d4115072b8454e2b2c445127033898fe570a3910ffb1d3c1ddd0",
+        "period": 1439,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0x843b2c0dda8a8333dc4d7d473a53202ce82f6532af6fb6423c0caa1f288bc36c",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "bootstrap:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "d5b7f98ad2cb97aa0b851cc64f609f9aa96f3d824cff19878602d65159bcbf29",
+        "period": 1440,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0xf71751a3d2f42cd8d84dcdaf44b03033e10bef51365d6957651f1d51f7c741e4",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "lc_update:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "9ab7f8542ffc671398ce9005228a0aec6f719186c31f67f9f2d791411cef132a",
+        "period": 1441,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0x9000c6384dee111f2e8a9664db7970ae9d393e3cd6d50a40d3463320be6f79c5",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "lc_update:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "66011e37c0e737362d958f259adaa1cf98499c5c03ed84a8b618d0a5a1b941f1",
+        "period": 1442,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0x30bd47b993de5ef6a9b498db2970a804f45e57c2b0e1f6a6b3562655378f7f94",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "lc_update:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "6726632315159775cfc2d7963057de37055dd037aa1f0507fcbea7f35140c42e",
+        "period": 1443,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0x805331fc272ddc0cb1f01bafb1c5974e353f4cd7e34cef9a08130ad1f9145436",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "lc_update:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "b2d138a6cb52fb29af5bdff2b65119347adec21c3bd7fa05b0dbe07c9f4f6e7d",
+        "period": 1444,
+        "wsp_epochs": 279
+      },
+      {
+        "committee_root": "0x31f3edf4e7bec99fb53a81cc4b2c9d039de1caac4b5de15d732046ce230bd6bb",
+        "derived_by": [
+          "lc_link:lodestar-sepolia.chainsafe.io",
+          "beacon_api:Lighthouse/v8.4.0-rc.2-2ffb26d/x86_64-linux@ethereum-sepolia-beacon-api.publicnode.com",
+          "beacon_api:Prysm/v7.4.0-6272efe (linux amd64)@beacon.sepolia.ethpandaops.io/utility-prysm-reth-001",
+          "beacon_api:Lodestar/v2.1.0/8c18e10@lodestar-sepolia.chainsafe.io"
+        ],
+        "link_sha256": "ca7792d436bd7cf57d51fdd94646e1afc998322b6145478abca9ad1bda9ef0b0",
+        "period": 1445,
+        "wsp_epochs": 279
       }
     ],
     "chain_id": 11155111,

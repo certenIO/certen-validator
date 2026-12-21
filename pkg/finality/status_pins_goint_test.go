@@ -15,7 +15,7 @@ import (
 // pins file (and so PinsSHA256) in the meantime. The integrated tree must report the hash of ITS OWN pins file: a row written by the
 // merged code names fdba733e... (the e1-raise pins), not the hash the dbfix branch was written against, and the figure is not a
 // constant copied into the status code.
-const mergedTreePinsSHA256 = "9f4fc10feca95909272c9f6eaef1a38d7a06110cfead0a88cb79e8ffd7a3d1cf"
+const mergedTreePinsSHA256 = "ffa70d97d383fb5833a6d4e16d8534bb2635720c1fd6230e4c7595e4d130e976"
 
 func TestRB12GOINTTheStatusRowReportsThePinsHashOfTheMergedTree(t *testing.T) {
 	sum := sha256.Sum256(EmbeddedPinsBytes())

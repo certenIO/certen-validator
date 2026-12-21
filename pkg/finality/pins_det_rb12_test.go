@@ -17,7 +17,7 @@ import (
 // The digest of the shipped file is part of the contract of the channel (certen-contracts evm/deployments/finality-pins.json, the SDK copy
 // and this file all hash to it): a change to the loader must not move it, and a change to the file must be a deliberate new constant.
 func TestThePinsDigestOfTheShippedFileIsTheOneTheChannelPublishes(t *testing.T) {
-	const published = "9f4fc10feca95909272c9f6eaef1a38d7a06110cfead0a88cb79e8ffd7a3d1cf"
+	const published = "ffa70d97d383fb5833a6d4e16d8534bb2635720c1fd6230e4c7595e4d130e976"
 	sum := sha256.Sum256(EmbeddedPinsBytes())
 	if got := hex.EncodeToString(sum[:]); got != published {
 		t.Fatalf("the shipped pins file hashes to %s, the published digest is %s", got, published)
