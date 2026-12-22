@@ -43,7 +43,7 @@ func runOutcomeTreeRepair(apply, recorded bool) int {
 		err = (schema.Runner{DB: client.DB()}).Verify(context.Background(), latest)
 	}
 	if err != nil {
-		log.Printf("the schema is older than this binary (%v); run `validator migrate up` first", err)
+		log.Printf("the schema is older than this binary (%v); run certen-proofs-service schemamigrate (the schema owner) first", err)
 		return 1
 	}
 	anchorCfg, err := config.LoadAnchorConfigFromEnv()

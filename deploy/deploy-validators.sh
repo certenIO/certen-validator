@@ -132,6 +132,11 @@ for svc in "${SERVICES[@]}"; do
 done
 ok "all seven images built"
 
+# A verify-only validator refuses MIGRATE_ON_START in any true spelling (VR C14 WP3). Read it as each container gets it.
+log "Schema owner preflight (MIGRATE_ON_START, every validator)"
+deploy/schema-owner-preflight.sh "${SERVICES[@]}" \
+    || die "a validator would refuse to start: remove MIGRATE_ON_START (or set it false) wherever it is set; no validator was restarted"
+
 # The schema owner, certen-proofs-service, applies any pending DDL (its schemamigrate) BEFORE this script runs (VR C14
 # WP3). Validators never write the schema: this step only verifies that the database holds the new image's catalog, and
 # stops before any restart if it does not.

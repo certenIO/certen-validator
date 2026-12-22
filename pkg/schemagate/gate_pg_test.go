@@ -1,10 +1,12 @@
 package schemagate
 
 import (
+	"bufio"
 	"context"
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
+	"io"
 	"net/url"
 	"os"
 	"os/exec"
@@ -12,6 +14,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lib/pq"
 
@@ -255,4 +258,141 @@ func TestTheSchemamigrateCommandOnlyVerifies(t *testing.T) {
 	if after := snapshot(t, cur); after != before {
 		t.Errorf("current schema: schemamigrate wrote:\nbefore %+v\nafter  %+v", before, after)
 	}
+}
+
+// buildValidator builds the validator binary of this repository.
+func buildValidator(t *testing.T) string {
+	t.Helper()
+	exe := filepath.Join(t.TempDir(), "validator")
+	if runtime.GOOS == "windows" {
+		exe += ".exe"
+	}
+	cmd := exec.Command("go", "build", "-o", exe, ".")
+	cmd.Dir = repoRoot(t)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build the validator: %v\n%s", err, out)
+	}
+	return exe
+}
+
+// startEnv is the least a validator needs to reach its database phase: generated values only, no real key or network.
+func startEnv(t *testing.T, dsn string, extra ...string) []string {
+	t.Helper()
+	key := make([]byte, 64)
+	if _, err := rand.Read(key); err != nil {
+		t.Fatal(err)
+	}
+	env := []string{
+		"PATH=" + os.Getenv("PATH"), "SYSTEMROOT=" + os.Getenv("SYSTEMROOT"), "TEMP=" + os.Getenv("TEMP"), "TMP=" + os.Getenv("TMP"),
+		"DATABASE_URL=" + dsn, "VALIDATOR_ID=validator-schemagate-test",
+		"CERTEN_VALIDATOR_SET_ADDRESSES=0x1111111111111111111111111111111111111111", "CERTEN_VALIDATOR_SET_POWERS=1",
+		"CERTEN_VALIDATOR_SET_THRESHOLD_NUM=2", "CERTEN_VALIDATOR_SET_THRESHOLD_DEN=3",
+		"ACCUMULATE_RESULTS_PRINCIPAL=acc://schemagate-test.acme/results", "ACCUMULATE_SIGNER_URL=acc://schemagate-test.acme/book/1",
+		"ACCUMULATE_WRITEBACK_PRIV_KEY=" + hex.EncodeToString(key),
+	}
+	return append(env, extra...)
+}
+
+const pastTheSchemaGate = "[Phase 5b]" // the first line a validator prints after its schema check
+
+// startValidator runs the validator until it exits or prints the line after its schema check (then it is stopped), and
+// returns its output and whether it went past the check.
+func startValidator(t *testing.T, exe string, env []string) (string, bool) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, exe)
+	cmd.Dir = t.TempDir()
+	cmd.Env = env
+	pr, pw := io.Pipe()
+	cmd.Stdout, cmd.Stderr = pw, pw
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() { _ = cmd.Wait(); pw.Close(); close(done) }()
+	var out strings.Builder
+	past := false
+	sc := bufio.NewScanner(pr)
+	for sc.Scan() {
+		out.WriteString(sc.Text() + "\n")
+		if strings.Contains(sc.Text(), pastTheSchemaGate) {
+			past = true
+			_ = cmd.Process.Kill()
+			break
+		}
+	}
+	go func() { _, _ = io.Copy(io.Discard, pr) }()
+	<-done
+	if ctx.Err() != nil && !past {
+		t.Fatalf("the validator neither stopped nor passed its schema check in 90 s:\n%s", out.String())
+	}
+	return out.String(), past
+}
+
+// The validator process itself, not only schemagate.Check: it stops at its schema check on a schema older than its
+// catalog, stops on MIGRATE_ON_START=true, and starts past the check on the current schema with a login that has no right
+// but reading the history. The database is unchanged by all three.
+func TestTheValidatorProcessStopsOnAnOlderSchemaAndStartsOnTheCurrentOne(t *testing.T) {
+	exe := buildValidator(t)
+
+	oldDSN, old, latest := migrated(t)
+	if _, err := old.Exec("DELETE FROM public.certen_schema_history WHERE version = $1", latest); err != nil {
+		t.Fatal(err)
+	}
+	before := snapshot(t, old)
+	out, past := startValidator(t, exe, startEnv(t, oldDSN))
+	if past || !strings.Contains(out, "Database schema verification failed") || !strings.Contains(out, "older than required migration "+latest) {
+		t.Errorf("older schema: the validator did not stop at its schema check (past=%v):\n%s", past, out)
+	}
+	if after := snapshot(t, old); after != before {
+		t.Errorf("older schema: the validator wrote:\nbefore %+v\nafter  %+v", before, after)
+	}
+
+	curDSN, cur, _ := migrated(t)
+	before = snapshot(t, cur)
+	out, past = startValidator(t, exe, startEnv(t, curDSN, "MIGRATE_ON_START=true"))
+	if past || !strings.Contains(out, "MIGRATE_ON_START=true is refused") {
+		t.Errorf("MIGRATE_ON_START=true: the validator did not stop (past=%v):\n%s", past, out)
+	}
+
+	role, pass := randomName("gate_start_"), randomName("p")
+	for _, q := range []string{
+		"CREATE ROLE " + pq.QuoteIdentifier(role) + " LOGIN PASSWORD " + pq.QuoteLiteral(pass),
+		"REVOKE CREATE ON SCHEMA public FROM PUBLIC",
+		"GRANT USAGE ON SCHEMA public TO " + pq.QuoteIdentifier(role),
+		"GRANT SELECT ON public.certen_schema_history TO " + pq.QuoteIdentifier(role),
+	} {
+		if _, err := cur.Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	t.Cleanup(func() {
+		_, _ = cur.Exec("REVOKE ALL ON public.certen_schema_history FROM " + pq.QuoteIdentifier(role))
+		_, _ = cur.Exec("REVOKE ALL ON SCHEMA public FROM " + pq.QuoteIdentifier(role))
+		if admin, err := sql.Open("postgres", testServer(t)); err == nil {
+			cur.Close()
+			_, _ = admin.Exec("DROP DATABASE IF EXISTS " + pq.QuoteIdentifier(strings.TrimPrefix(mustURL(t, curDSN).Path, "/")) + " WITH (FORCE)")
+			_, _ = admin.Exec("DROP ROLE IF EXISTS " + pq.QuoteIdentifier(role))
+			admin.Close()
+		}
+	})
+	u := mustURL(t, curDSN)
+	u.User = url.UserPassword(role, pass)
+	out, past = startValidator(t, exe, startEnv(t, u.String()))
+	if !past || !strings.Contains(out, "Database schema verified through migration") {
+		t.Errorf("current schema, read-only login: the validator did not pass its schema check:\n%s", out)
+	}
+	if after := snapshot(t, cur); after != before {
+		t.Errorf("current schema: the validator wrote:\nbefore %+v\nafter  %+v", before, after)
+	}
+}
+
+func mustURL(t *testing.T, s string) *url.URL {
+	t.Helper()
+	u, err := url.Parse(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u
 }

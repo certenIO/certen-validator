@@ -10,13 +10,16 @@ import (
 	"go/token"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"testing"
 
 	schema "github.com/certen/independant-validator/db"
+	"github.com/certen/independant-validator/pkg/envvar"
 )
 
 func TestMigrateOnStartIsRefusedAndTheDefaultVerifies(t *testing.T) {
@@ -71,14 +74,43 @@ func schemaWriters(name string, src []byte) ([]string, error) {
 	if local == "" {
 		return nil, nil
 	}
+	// Every selector of a writing method counts, called or not: a method value (up := runner.Up) or a method expression
+	// (schema.Runner.Up) reaches the same writer as a call.
 	var out []string
 	ast.Inspect(f, func(n ast.Node) bool {
-		c, ok := n.(*ast.CallExpr)
-		if !ok {
+		if s, ok := n.(*ast.SelectorExpr); ok && writerMethods[s.Sel.Name] {
+			out = append(out, fmt.Sprintf("%s:%d %s", name, fset.Position(s.Sel.Pos()).Line, s.Sel.Name))
+		}
+		return true
+	})
+	return out, nil
+}
+
+// ddl matches a string that changes the schema or its rights.
+var ddl = regexp.MustCompile(`(?i)\b(CREATE|ALTER|DROP)\s+(TABLE|INDEX|UNIQUE\s+INDEX|SCHEMA|FUNCTION|PROCEDURE|TRIGGER|VIEW|MATERIALIZED\s+VIEW|TYPE|SEQUENCE|EXTENSION|ROLE|DATABASE|POLICY|OR\s+REPLACE)\b|\b(GRANT|REVOKE)\b[^;]*\bON\b|\b(?-i:TRUNCATE)\s+(TABLE\s+|ONLY\s+)?["a-z_]|\bCOMMENT\s+ON\b`)
+
+// ddlAllowed are the files outside db/ whose DDL text is not the validator's: each with the reason.
+var ddlAllowed = map[string]string{
+	"internal/testdb/testdb.go": "creates a per-package test database; imported only by tests",
+}
+
+// ddlLiterals lists every string literal of a Go file that holds schema-changing SQL. Raw SQL sent through any handle
+// (db.Exec("ALTER TABLE ...")) writes the schema as surely as a Runner method.
+func ddlLiterals(name string, src []byte) ([]string, error) {
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, name, src, parser.SkipObjectResolution)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	ast.Inspect(f, func(n ast.Node) bool {
+		lit, ok := n.(*ast.BasicLit)
+		if !ok || lit.Kind != token.STRING {
 			return true
 		}
-		if s, ok := c.Fun.(*ast.SelectorExpr); ok && writerMethods[s.Sel.Name] {
-			out = append(out, fmt.Sprintf("%s:%d %s", name, fset.Position(c.Pos()).Line, s.Sel.Name))
+		v, err := strconv.Unquote(lit.Value)
+		if err == nil && ddl.MatchString(v) {
+			out = append(out, fmt.Sprintf("%s:%d DDL %q", name, fset.Position(lit.Pos()).Line, ddl.FindString(v)))
 		}
 		return true
 	})
@@ -124,12 +156,20 @@ func TestNoValidatorCodeWritesTheSchema(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		w, err := schemaWriters(strings.TrimPrefix(rel, "/"), b)
+		name := strings.TrimPrefix(rel, "/")
+		w, err := schemaWriters(name, b)
 		if err != nil {
 			return err
 		}
 		scanned++
 		found = append(found, w...)
+		if _, ok := ddlAllowed[name]; !ok {
+			d, err := ddlLiterals(name, b)
+			if err != nil {
+				return err
+			}
+			found = append(found, d...)
+		}
 		return nil
 	})
 	if err != nil {
@@ -152,6 +192,24 @@ func TestTheWriterScanFindsAPlantedWriter(t *testing.T) {
 	other := []byte("package main\n\nfunc f(x interface{ Up() }) { x.Up() }\n")
 	if got, _ := schemaWriters("other.go", other); len(got) != 0 {
 		t.Fatalf("a file without the schema import was reported: %v", got)
+	}
+	value := []byte("package main\n\nimport \"github.com/certen/independant-validator/db\"\n\nfunc f(r schema.Runner) { up := r.Up; _ = up; _ = schema.Runner.Adopt }\n")
+	if got, _ := schemaWriters("value.go", value); len(got) != 2 {
+		t.Fatalf("a method value and a method expression: got %v, want both", got)
+	}
+	for _, src := range []string{
+		"db.Exec(\"ALTER TABLE t ADD COLUMN x int\")", "db.Exec(`create index i on t (x)`)", "db.Exec(\"DROP TABLE t\")",
+		"db.Exec(\"GRANT SELECT ON t TO r\")", "db.Exec(\"TRUNCATE TABLE t\")", "db.Exec(\"CREATE OR REPLACE FUNCTION f() RETURNS int AS 'select 1' LANGUAGE sql\")",
+	} {
+		got, err := ddlLiterals("ddl.go", []byte("package main\n\nfunc f() { "+src+" }\n"))
+		if err != nil || len(got) != 1 {
+			t.Errorf("planted DDL %s: got %v, %v", src, got, err)
+		}
+	}
+	for _, src := range []string{"log.Print(\"create the table later\")", "db.Query(\"SELECT 1 FROM t WHERE x = 'DROP'\")", "db.Exec(\"UPDATE t SET x = 1\")"} {
+		if got, _ := ddlLiterals("ok.go", []byte("package main\n\nfunc f() { "+src+" }\n")); len(got) != 0 {
+			t.Errorf("not DDL, reported: %s -> %v", src, got)
+		}
 	}
 }
 
@@ -256,5 +314,96 @@ func TestCatalogComparisonReportsEachDrift(t *testing.T) {
 		if len(bad) == 0 || !strings.Contains(strings.Join(bad, "\n"), tc.want) {
 			t.Errorf("%s: got %v, want a report containing %q", name, bad, tc.want)
 		}
+	}
+}
+
+// staleWriterText is operator advice that sends someone to a path the validator now refuses.
+var staleWriterText = regexp.MustCompile(`(?i)migrate up|MIGRATE_ON_START=(true|1|t|yes|y|on)\b`)
+
+// No message, script, compose file or example setting outside the schema runner and this package tells an operator to make
+// the validator write the schema.
+func TestNoOperatorTextPointsAtARefusedWriter(t *testing.T) {
+	root := repoRoot(t)
+	var found []string
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel := strings.TrimPrefix(filepath.ToSlash(strings.TrimPrefix(p, root)), "/")
+		if d.IsDir() {
+			switch rel {
+			case "db", "docs", ".git", "accumulate-lite-client-2", "vendor", "node_modules", "pkg/schemagate":
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		base := d.Name()
+		if strings.HasSuffix(base, "_test.go") || !(strings.HasSuffix(base, ".go") || strings.HasSuffix(base, ".sh") ||
+			strings.HasSuffix(base, ".yml") || strings.HasSuffix(base, ".yaml") || strings.HasSuffix(base, ".example") ||
+			strings.HasPrefix(base, "Dockerfile")) {
+			return nil
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		for i, line := range strings.Split(string(b), "\n") {
+			if staleWriterText.MatchString(line) {
+				found = append(found, fmt.Sprintf("%s:%d %s", rel, i+1, strings.TrimSpace(line)))
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range found {
+		t.Errorf("points at a refused writer: %s", f)
+	}
+}
+
+// The deploy preflight (deploy/schema-owner-preflight.sh) says "ok" for exactly the MIGRATE_ON_START values a validator
+// starts with: the shell rule and the Go start rule (envvar.Bool, then StartMode) agree on every spelling.
+func TestThePreflightAgreesWithTheStartRule(t *testing.T) {
+	script := filepath.Join(repoRoot(t), "deploy", "schema-owner-preflight.sh")
+	values := []string{"", "false", "FALSE", "False", "0", "f", "F", "no", "No", "n", "off", "OFF", " false ",
+		"true", "TRUE", "True", "1", "t", "T", "yes", "YES", "y", "Y", "on", "On", " true", "maybe", "2", "enabled"}
+	for _, v := range values {
+		cmd := exec.Command("bash", "-c", `SCHEMA_PREFLIGHT_LIB=1 . "$1" && migrate_on_start_verdict "$2"`, "preflight", filepath.ToSlash(script), v)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("run the preflight rule with bash: %v\n%s", err, out)
+		}
+		shell := strings.TrimSpace(string(out))
+		t.Setenv("MIGRATE_ON_START", v)
+		on, err := envvar.Bool("MIGRATE_ON_START", false)
+		if err == nil {
+			err = StartMode(on)
+		}
+		goVerdict := "ok"
+		if err != nil {
+			goVerdict = "refused"
+		}
+		if shell != goVerdict {
+			t.Errorf("MIGRATE_ON_START=%q: the preflight says %s, the validator would be %s", v, shell, goVerdict)
+		}
+	}
+}
+
+// The deploy itself runs the preflight on every validator and the schema check, and both stop it before any restart.
+func TestTheDeployRunsThePreflightBeforeAnyRestart(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join(repoRoot(t), "deploy", "deploy-validators.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := strings.ReplaceAll(string(b), "\r\n", "\n")
+	pre := strings.Index(s, "\ndeploy/schema-owner-preflight.sh \"${SERVICES[@]}\" \\\n    || die ")
+	check := strings.Index(s, "./validator migrate verify")
+	restart := strings.Index(s, `log "Rolling restart"`)
+	if pre < 0 || check < 0 || restart < 0 || !(pre < restart && check < restart) {
+		t.Fatalf("preflight at %d, schema check at %d, restart at %d: both checks must run, and stop the deploy, before the restart", pre, check, restart)
+	}
+	if strings.Contains(s, "migrate up") {
+		t.Fatal("the deploy still runs migrate up")
 	}
 }
