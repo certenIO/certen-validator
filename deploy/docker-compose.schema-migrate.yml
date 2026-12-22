@@ -1,4 +1,5 @@
-# Migrate the schema BEFORE any validator starts.
+# Verify the schema BEFORE any validator starts. (Until VR C14 WP3 this container applied it; it now only checks, and
+# certen-proofs-service's schemamigrate applies it. The history below is why the gate exists.)
 #
 # ─────────────────────────────────────────────────────────────────────────────────────────────────────
 #  WHY THIS EXISTS
@@ -56,7 +57,9 @@ services:
     build: .
     container_name: certen-schema-migrate
     restart: "no" # a one-shot must never be restarted; a failure has to stay visible, not retry silently
-    command: ["./schemamigrate", "-applied-by", "deploy"]
+    # Verify-only since VR C14 WP3: certen-proofs-service applies the schema; this container writes nothing and exits
+    # non-zero while the database is older than the validators' catalog, so no validator starts on it.
+    command: ["./schemamigrate", "-verify"]
     env_file: .env.shared # DATABASE_URL, same as every validator
     depends_on:
       postgres:

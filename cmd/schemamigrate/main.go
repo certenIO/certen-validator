@@ -1,18 +1,15 @@
-// schemamigrate applies the shared schema catalog to a database, once, and exits.
+// schemamigrate checks the shared schema catalog against a database, once, and exits. It writes nothing.
 //
-// The validator applies migrations only when MIGRATE_ON_START=true; otherwise it verifies and refuses to
-// run against a schema older than its catalog. That is the right default for a fleet — a binary must not
-// silently run against a schema it does not understand — but it leaves no way to migrate WITHOUT starting
-// a validator, which during an outage is exactly what an operator needs: bring the schema forward, then
-// let the fleet come back on its own.
+// The shared schema of certen_proofs belongs to certen-proofs-service (VR C14 WP3): its own schemamigrate applies the
+// catalog (the same files, order and SHA-256 sums as db/migrations here) before the validators roll. This command is the
+// container every validator waits for (compose: schema-migrate, service_completed_successfully): it exits 0 when the
+// database holds this catalog through its latest version, and fails, naming what is missing or different, otherwise - so
+// a validator never starts on a schema older than it needs.
 //
-// It calls schema.Runner.Up, the same code path MIGRATE_ON_START takes, so the history rows and their
-// checksums are written by the runner rather than by hand. Hand-inserting a history row would have to
-// reproduce the migration's SHA-256 exactly, and getting it wrong fails Verify in a way that looks like
-// corruption.
+//	DATABASE_URL=... schemamigrate            # verify; write nothing
+//	DATABASE_URL=... schemamigrate -verify    # the same
 //
-//	DATABASE_URL=... schemamigrate            # apply pending migrations
-//	DATABASE_URL=... schemamigrate -verify    # report the gap, change nothing
+// -applied-by is still accepted, because the deployed compose service passes it; it names a writer, and there is none.
 package main
 
 import (
@@ -24,12 +21,12 @@ import (
 
 	_ "github.com/lib/pq"
 
-	schema "github.com/certen/independant-validator/db"
+	"github.com/certen/independant-validator/pkg/schemagate"
 )
 
 func main() {
-	verifyOnly := flag.Bool("verify", false, "report whether the schema satisfies this catalog; write nothing")
-	appliedBy := flag.String("applied-by", "schemamigrate", "recorded in certen_schema_history.applied_by")
+	flag.Bool("verify", true, "verify only (the only mode: this command never writes)")
+	appliedBy := flag.String("applied-by", "", "accepted for the deployed compose command; nothing is written, so it is not recorded")
 	flag.Parse()
 
 	dsn := os.Getenv("DATABASE_URL")
@@ -44,28 +41,12 @@ func main() {
 	if err := db.Ping(); err != nil {
 		log.Fatalf("connecting to database: %v", err)
 	}
-
-	required, err := schema.LatestVersion()
+	if *appliedBy != "" {
+		log.Printf("-applied-by %q: this command writes nothing; %s applies the schema", *appliedBy, schemagate.Owner)
+	}
+	required, err := schemagate.Check(context.Background(), db)
 	if err != nil {
-		log.Fatalf("loading catalog: %v", err)
+		log.Fatalf("schema does NOT satisfy catalog version %s: %v", required, err)
 	}
-	runner := schema.Runner{DB: db}
-	ctx := context.Background()
-
-	if *verifyOnly {
-		if err := runner.Verify(ctx, required); err != nil {
-			log.Fatalf("schema does NOT satisfy catalog version %s: %v", required, err)
-		}
-		log.Printf("schema satisfies catalog version %s", required)
-		return
-	}
-
-	log.Printf("applying catalog through %s", required)
-	if err := runner.Up(ctx, *appliedBy); err != nil {
-		log.Fatalf("migration failed: %v", err)
-	}
-	if err := runner.Verify(ctx, required); err != nil {
-		log.Fatalf("migration reported success but verification failed: %v", err)
-	}
-	log.Printf("schema now satisfies catalog version %s", required)
+	log.Printf("schema satisfies catalog version %s (verified; nothing written)", required)
 }

@@ -45,6 +45,7 @@ import (
 	proofv2 "github.com/certen/independant-validator/pkg/proof/v2"
 	"github.com/certen/independant-validator/pkg/proofrequests"
 	"github.com/certen/independant-validator/pkg/proofv2shadow"
+	"github.com/certen/independant-validator/pkg/schemagate"
 	"github.com/certen/independant-validator/pkg/server"
 	"github.com/certen/independant-validator/pkg/strategy"
 )
@@ -613,25 +614,20 @@ func main() {
 	// Pool waits are the client-side half of a database stall (RB8-F): without them a stall is only a timeout in a log.
 	metrics.RegisterDBPool(dbClient.DB().Stats)
 
-	runner := schema.Runner{DB: dbClient.DB()}
+	// The shared schema belongs to certen-proofs-service (VR C14 WP3): its schemamigrate applies the catalog before the
+	// validators roll. The validator only verifies, and refuses a schema older than its catalog; it never writes it.
 	migrateOnStart, err := envvar.Bool("MIGRATE_ON_START", false)
 	if err != nil {
 		log.Fatalf("❌ [Phase 5] %v", err)
 	}
-	if migrateOnStart {
-		if err := runner.Up(context.Background(), cfg.ValidatorID); err != nil {
-			log.Fatalf("❌ [Phase 5] Database migration failed: %v", err)
-		}
-	} else {
-		required, err := schema.LatestVersion()
-		if err != nil {
-			log.Fatalf("❌ [Phase 5] Cannot load schema catalog: %v", err)
-		}
-		if err := runner.Verify(context.Background(), required); err != nil {
-			log.Fatalf("❌ [Phase 5] Database schema verification failed: %v", err)
-		}
-		log.Printf("✅ [Phase 5] Database schema verified through migration %s", required)
+	if err := schemagate.StartMode(migrateOnStart); err != nil {
+		log.Fatalf("❌ [Phase 5] %v", err)
 	}
+	required, err := schemagate.Check(context.Background(), dbClient.DB())
+	if err != nil {
+		log.Fatalf("❌ [Phase 5] Database schema verification failed: %v", err)
+	}
+	log.Printf("✅ [Phase 5] Database schema verified through migration %s (verify-only; %s applies the schema)", required, schemagate.Owner)
 
 	// ==========================================================================
 	// HIGH-002: Initialize Persistent Replay Protection Store
@@ -1125,7 +1121,7 @@ func runMigrationCommand(args []string) {
 	runner := schema.Runner{DB: client.DB()}
 	switch args[0] {
 	case "up":
-		err = runner.Up(context.Background(), cfg.ValidatorID)
+		err = schemagate.Subcommand(args)
 	case "verify":
 		var required string
 		if len(args) == 3 {
@@ -1165,11 +1161,11 @@ func runMigrationCommand(args []string) {
 			if len(args) == 2 {
 				err = runner.AdoptionPreflight(context.Background(), fingerprint, approved)
 			} else {
-				err = runner.Adopt(context.Background(), fingerprint, approved, cfg.ValidatorID)
+				err = schemagate.Subcommand(args)
 			}
 		}
 	case "data":
-		err = runner.Data(context.Background(), args[1], cfg.ValidatorID)
+		err = schemagate.Subcommand(args)
 	}
 	if err != nil {
 		log.Fatalf("migrate %s: %v", args[0], err)
@@ -2588,7 +2584,13 @@ func checkEnvironment() error {
 			return err
 		},
 		func() error { _, err := bftTimeoutFromEnv(); return err },
-		func() error { _, err := envvar.Bool("MIGRATE_ON_START", false); return err },
+		func() error {
+			v, err := envvar.Bool("MIGRATE_ON_START", false)
+			if err != nil {
+				return err
+			}
+			return schemagate.StartMode(v)
+		},
 		func() error { _, err := accumulate.LogLevelFromEnv(); return err },
 		func() error { _, err := writebackSettingsFromEnv(); return err },
 		func() error {

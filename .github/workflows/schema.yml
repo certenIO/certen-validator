@@ -26,6 +26,8 @@ jobs:
       CI: "true"
       CERTEN_TEST_DB: postgres://postgres:postgres@localhost:5432/certen_test?sslmode=disable
       CERTEN_CONTRACTS_DIR: ${{ github.workspace }}/certen-contracts
+      # The owner of the shared schema (VR C14 WP3); pkg/schemagate checks db/migrations against its catalog.
+      CERTEN_PROOFS_SERVICE_DIR: ${{ github.workspace }}/certen-proofs-service
     steps:
       - uses: actions/checkout@v4
       # certen-contracts is private, and the workflow's own GITHUB_TOKEN reads only this repository: without a credential
@@ -45,6 +47,10 @@ jobs:
           repository: certenIO/certen-contracts
           path: certen-contracts
           token: ${{ secrets.CERTEN_CONTRACTS_TOKEN }}
+      - uses: actions/checkout@v4
+        with:
+          repository: certenIO/certen-proofs-service
+          path: certen-proofs-service
       - uses: actions/setup-go@v5
         with:
           go-version: "1.25.0"
