@@ -176,6 +176,7 @@ func TestCheckNeedsOnlyTheRightToReadTheHistory(t *testing.T) {
 		"GRANT USAGE ON SCHEMA public TO " + pq.QuoteIdentifier(role),
 		"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO " + pq.QuoteIdentifier(role),
 		"GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO " + pq.QuoteIdentifier(role),
+		"REVOKE INSERT, UPDATE, DELETE ON public.certen_schema_history FROM " + pq.QuoteIdentifier(role),
 	} {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatalf("%s: %v", q, err)
@@ -367,7 +368,8 @@ func TestTheValidatorProcessStopsOnAnOlderSchemaAndStartsOnTheCurrentOne(t *test
 		t.Errorf("current schema, owner login: the validator wrote:\nbefore %+v\nafter  %+v", before, after)
 	}
 
-	// The runtime role's shape (certen-proofs-service schemamigrate -setup-roles): rows of every table, no CREATE.
+	// The runtime role's shape (certen-proofs-service schemamigrate -setup-roles): rows of every table, the history
+	// read-only, no CREATE.
 	role, pass := randomName("gate_start_"), randomName("p")
 	for _, q := range []string{
 		"CREATE ROLE " + pq.QuoteIdentifier(role) + " LOGIN PASSWORD " + pq.QuoteLiteral(pass),
