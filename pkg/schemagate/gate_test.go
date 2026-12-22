@@ -163,6 +163,11 @@ func TestNoValidatorCodeWritesTheSchema(t *testing.T) {
 		}
 		scanned++
 		found = append(found, w...)
+		o, err := outsideDB(name, filepath.Dir(p), b)
+		if err != nil {
+			return err
+		}
+		found = append(found, o...)
 		if _, ok := ddlAllowed[name]; !ok {
 			d, err := ddlLiterals(name, b)
 			if err != nil {
@@ -318,7 +323,29 @@ func TestCatalogComparisonReportsEachDrift(t *testing.T) {
 }
 
 // staleWriterText is operator advice that sends someone to a path the validator now refuses.
-var staleWriterText = regexp.MustCompile(`(?i)migrate up|MIGRATE_ON_START=(true|1|t|yes|y|on)\b`)
+// MIGRATE_ON_START is matched set in any form: VAR=value (env files, shell, compose lists), VAR: value (YAML maps), "VAR":
+// "value" (JSON), with or without quotes or spaces around the separator.
+var staleWriterText = regexp.MustCompile(`(?i)migrate\s+up\b|MIGRATE_ON_START["']?\s*[:=]\s*["']?\s*(true|1|t|yes|y|on)\b`)
+
+func TestTheStaleTextRuleSeesEveryForm(t *testing.T) {
+	for _, line := range []string{
+		"MIGRATE_ON_START=true", "      - MIGRATE_ON_START=1", `      MIGRATE_ON_START: "true"`, "      MIGRATE_ON_START: 'on'",
+		"      MIGRATE_ON_START: yes", `  "MIGRATE_ON_START": "TRUE",`, "export MIGRATE_ON_START = Y", "MIGRATE_ON_START=\"t\"",
+		"run ./validator migrate up first", "./validator migrate  up",
+	} {
+		if !staleWriterText.MatchString(line) {
+			t.Errorf("not seen: %s", line)
+		}
+	}
+	for _, line := range []string{
+		"MIGRATE_ON_START=false", `      MIGRATE_ON_START: "false"`, "MIGRATE_ON_START: 0", "# MIGRATE_ON_START is refused when true-ish",
+		"./validator migrate verify", "MIGRATE_ON_START: off",
+	} {
+		if staleWriterText.MatchString(line) {
+			t.Errorf("seen, but it is not a switch-on: %s", line)
+		}
+	}
+}
 
 // No message, script, compose file or example setting outside the schema runner and this package tells an operator to make
 // the validator write the schema.
@@ -405,5 +432,250 @@ func TestTheDeployRunsThePreflightBeforeAnyRestart(t *testing.T) {
 	}
 	if strings.Contains(s, "migrate up") {
 		t.Fatal("the deploy still runs migrate up")
+	}
+}
+
+// dbReadOnly are the exports of the schema package (db/) that code outside it may use: types and functions that read the
+// catalog or the database and never write. writerMethods are the writers, which no code outside db/ may name. Every
+// export of db/ is one or the other; a new one fails TestEveryDBExportIsClassified until it is classified here.
+var dbReadOnly = map[string]bool{
+	"Runner": true, "Migration": true, "Migrations": true, "LatestVersion": true, "ApprovedFingerprint": true,
+	"BaselineFingerprint": true, "Lint": true, "Verify": true, "Fingerprint": true, "Catalog": true, "AdoptionPreflight": true,
+}
+
+// dbExports lists the exported package-level names and methods declared in the non-test Go files of dir.
+func dbExports(dir string) ([]string, error) {
+	files, err := filepath.Glob(filepath.Join(dir, "*.go"))
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		b, err := os.ReadFile(f)
+		if err != nil {
+			return nil, err
+		}
+		af, err := parser.ParseFile(token.NewFileSet(), f, b, parser.SkipObjectResolution)
+		if err != nil {
+			return nil, err
+		}
+		for _, d := range af.Decls {
+			switch d := d.(type) {
+			case *ast.FuncDecl:
+				if d.Name.IsExported() {
+					out = append(out, d.Name.Name)
+				}
+			case *ast.GenDecl:
+				for _, sp := range d.Specs {
+					switch sp := sp.(type) {
+					case *ast.TypeSpec:
+						if sp.Name.IsExported() {
+							out = append(out, sp.Name.Name)
+						}
+					case *ast.ValueSpec:
+						for _, n := range sp.Names {
+							if n.IsExported() {
+								out = append(out, n.Name)
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	return out, nil
+}
+
+func TestEveryDBExportIsClassified(t *testing.T) {
+	names, err := dbExports(filepath.Join(repoRoot(t), "db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(names) < 10 {
+		t.Fatalf("only %d exports read from db/: the scan is not reading it", len(names))
+	}
+	for _, n := range names {
+		if !dbReadOnly[n] && !writerMethods[n] {
+			t.Errorf("db/ exports %s, which is neither a known read-only name nor a known writer: classify it (a validator may only read the schema)", n)
+		}
+	}
+}
+
+// sqlFileLiteral is a string naming an SQL file: code that reads one at run time can run what it holds.
+var sqlFileLiteral = regexp.MustCompile(`(?i)\.sql\b`)
+
+// outsideDB reports, for one non-test Go file outside db/: any use of the schema package beyond its read-only names, any
+// go:embed that takes an SQL file in, and any string naming an SQL file.
+func outsideDB(name, dir string, src []byte) ([]string, error) {
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, name, src, parser.SkipObjectResolution|parser.ParseComments)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	local := ""
+	for _, im := range f.Imports {
+		if p, _ := strconv.Unquote(im.Path.Value); p == "github.com/certen/independant-validator/db" {
+			local = "schema"
+			if im.Name != nil {
+				local = im.Name.Name
+			}
+		}
+	}
+	ast.Inspect(f, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.SelectorExpr:
+			if id, ok := n.X.(*ast.Ident); ok && local != "" && id.Name == local && !dbReadOnly[n.Sel.Name] {
+				out = append(out, fmt.Sprintf("%s:%d uses %s.%s, not a read-only name of the schema package", name, fset.Position(n.Pos()).Line, local, n.Sel.Name))
+			}
+		case *ast.BasicLit:
+			if n.Kind == token.STRING {
+				if v, err := strconv.Unquote(n.Value); err == nil && sqlFileLiteral.MatchString(v) {
+					out = append(out, fmt.Sprintf("%s:%d names an SQL file: %q", name, fset.Position(n.Pos()).Line, v))
+				}
+			}
+		}
+		return true
+	})
+	for _, cg := range f.Comments {
+		for _, c := range cg.List {
+			if !strings.HasPrefix(c.Text, "//go:embed") {
+				continue
+			}
+			for _, pat := range strings.Fields(strings.TrimPrefix(c.Text, "//go:embed")) {
+				pat = strings.TrimPrefix(strings.Trim(pat, "\"`"), "all:")
+				matches, err := filepath.Glob(filepath.Join(dir, filepath.FromSlash(pat)))
+				if err != nil {
+					return nil, err
+				}
+				for _, m := range matches {
+					_ = filepath.WalkDir(m, func(p string, d fs.DirEntry, err error) error {
+						if err == nil && !d.IsDir() && strings.EqualFold(filepath.Ext(p), ".sql") {
+							out = append(out, fmt.Sprintf("%s:%d embeds SQL %s", name, fset.Position(c.Pos()).Line, filepath.Base(p)))
+						}
+						return nil
+					})
+				}
+			}
+		}
+	}
+	return out, nil
+}
+
+// sqlFilesAllowed are the directories outside db/ (docs/ and testdata/ aside) that may hold .sql files, with the reason.
+var sqlFilesAllowed = map[string]string{
+	"pkg/database/migrations": "the legacy catalog, frozen at 020 and applied by nothing (pkg/database/legacy_catalog_frozen_test.go)",
+}
+
+func TestNoSQLFileOutsideTheCatalog(t *testing.T) {
+	root := repoRoot(t)
+	var found []string
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel := strings.TrimPrefix(filepath.ToSlash(strings.TrimPrefix(p, root)), "/")
+		if d.IsDir() {
+			switch rel {
+			case "db", "docs", ".git", "accumulate-lite-client-2", "vendor", "node_modules":
+				return filepath.SkipDir
+			}
+			if d.Name() == "testdata" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if strings.EqualFold(filepath.Ext(p), ".sql") {
+			if _, ok := sqlFilesAllowed[filepath.ToSlash(filepath.Dir(rel))]; !ok {
+				found = append(found, rel)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range found {
+		t.Errorf("an SQL file outside the schema catalog: %s", f)
+	}
+}
+
+func TestTheOutsideScanFindsPlantedUses(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "review_ddl.sql"), []byte("ALTER TABLE t ADD COLUMN x int;"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for src, want := range map[string]int{
+		"package m\n\nimport schema \"github.com/certen/independant-validator/db\"\n\nfunc f() { _ = schema.EnsureHistory(nil) }\n": 1,
+		"package m\n\nimport \"embed\"\n\n//go:embed review_ddl.sql\nvar ddl string\n\nvar _ embed.FS\n":                            1,
+		"package m\n\nimport \"embed\"\n\n//go:embed *\nvar all embed.FS\n":                                                         1,
+		"package m\n\nimport \"os\"\n\nfunc f() { _, _ = os.ReadFile(\"review_ddl.sql\") }\n":                                       1,
+		"package m\n\nimport schema \"github.com/certen/independant-validator/db\"\n\nfunc f() { _, _ = schema.LatestVersion() }\n": 0,
+	} {
+		got, err := outsideDB("planted.go", dir, []byte(src))
+		if err != nil || len(got) != want {
+			t.Errorf("%s: got %v, %v; want %d findings", src, got, err, want)
+		}
+	}
+}
+
+// writeStub puts a fake docker on a directory: for each service it prints the file <dir>/<service>, or fails when that
+// file says FAIL.
+func writeStub(t *testing.T, dir string, answers map[string]string) {
+	t.Helper()
+	stub := "#!/usr/bin/env bash\n# fake docker: compose run --rm --no-deps -T --entrypoint /bin/sh SERVICE -c ...\nsvc=$8\nd=$(dirname \"$0\")\n" +
+		"a=$(cat \"$d/$svc\")\n[ \"$a\" = FAIL ] && exit 1\nprintf '%s\\n' \"$a\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(stub), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for svc, a := range answers {
+		if err := os.WriteFile(filepath.Join(dir, svc), []byte(a), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// The preflight's exit status is its verdict: the deploy stops on it, so a status that ignores a refused value or an
+// unreadable service would switch the preflight off.
+func TestThePreflightExitsNonZeroOnAnyRefusal(t *testing.T) {
+	script := filepath.ToSlash(filepath.Join(repoRoot(t), "deploy", "schema-owner-preflight.sh"))
+	for _, c := range []struct {
+		name    string
+		answers map[string]string
+		want    int
+	}{
+		{"false everywhere", map[string]string{"validator-1": "false", "validator-2": "0"}, 0},
+		{"unset", map[string]string{"validator-1": ""}, 0},
+		{"one true", map[string]string{"validator-1": "false", "validator-2": "true"}, 1},
+		{"switched on by 1", map[string]string{"validator-1": "1"}, 1},
+		{"unreadable", map[string]string{"validator-1": "FAIL"}, 1},
+		{"unreadable after ok", map[string]string{"validator-1": "off", "validator-2": "FAIL"}, 1},
+		{"unknown text", map[string]string{"validator-1": "maybe"}, 1},
+	} {
+		dir := t.TempDir()
+		writeStub(t, dir, c.answers)
+		svcs := make([]string, 0, len(c.answers))
+		for s := range c.answers {
+			svcs = append(svcs, s)
+		}
+		sort.Strings(svcs)
+		args := append([]string{"-c", `PATH="$(cd "$1" && pwd):$PATH"; shift; exec bash "$@"`, "preflight", filepath.ToSlash(dir), script}, svcs...)
+		out, err := exec.Command("bash", args...).CombinedOutput()
+		code := 0
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			code = ee.ExitCode()
+		} else if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if code != c.want {
+			t.Errorf("%s: the preflight exited %d, want %d:\n%s", c.name, code, c.want, out)
+		}
+		if !strings.Contains(string(out), "validator-1:") {
+			t.Errorf("%s: the stub docker was not the one called:\n%s", c.name, out)
+		}
 	}
 }

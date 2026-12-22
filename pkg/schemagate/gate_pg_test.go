@@ -174,7 +174,8 @@ func TestCheckNeedsOnlyTheRightToReadTheHistory(t *testing.T) {
 		"CREATE ROLE " + pq.QuoteIdentifier(role) + " LOGIN PASSWORD " + pq.QuoteLiteral(pass),
 		"REVOKE CREATE ON SCHEMA public FROM PUBLIC",
 		"GRANT USAGE ON SCHEMA public TO " + pq.QuoteIdentifier(role),
-		"GRANT SELECT ON public.certen_schema_history TO " + pq.QuoteIdentifier(role),
+		"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO " + pq.QuoteIdentifier(role),
+		"GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO " + pq.QuoteIdentifier(role),
 	} {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatalf("%s: %v", q, err)
@@ -356,6 +357,17 @@ func TestTheValidatorProcessStopsOnAnOlderSchemaAndStartsOnTheCurrentOne(t *test
 		t.Errorf("MIGRATE_ON_START=true: the validator did not stop (past=%v):\n%s", past, out)
 	}
 
+	// The owner's login (today the superuser) can write anything: a write the validator attempted would land and be seen
+	// in the snapshot, where a narrower login would only have it refused.
+	out, past = startValidator(t, exe, startEnv(t, curDSN))
+	if !past || !strings.Contains(out, "Database schema verified through migration") {
+		t.Errorf("current schema, owner login: the validator did not pass its schema check:\n%s", out)
+	}
+	if after := snapshot(t, cur); after != before {
+		t.Errorf("current schema, owner login: the validator wrote:\nbefore %+v\nafter  %+v", before, after)
+	}
+
+	// The runtime role's shape (certen-proofs-service schemamigrate -setup-roles): rows of every table, no CREATE.
 	role, pass := randomName("gate_start_"), randomName("p")
 	for _, q := range []string{
 		"CREATE ROLE " + pq.QuoteIdentifier(role) + " LOGIN PASSWORD " + pq.QuoteLiteral(pass),
@@ -368,7 +380,8 @@ func TestTheValidatorProcessStopsOnAnOlderSchemaAndStartsOnTheCurrentOne(t *test
 		}
 	}
 	t.Cleanup(func() {
-		_, _ = cur.Exec("REVOKE ALL ON public.certen_schema_history FROM " + pq.QuoteIdentifier(role))
+		_, _ = cur.Exec("REVOKE ALL ON ALL TABLES IN SCHEMA public FROM " + pq.QuoteIdentifier(role))
+		_, _ = cur.Exec("REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM " + pq.QuoteIdentifier(role))
 		_, _ = cur.Exec("REVOKE ALL ON SCHEMA public FROM " + pq.QuoteIdentifier(role))
 		if admin, err := sql.Open("postgres", testServer(t)); err == nil {
 			cur.Close()
@@ -381,7 +394,7 @@ func TestTheValidatorProcessStopsOnAnOlderSchemaAndStartsOnTheCurrentOne(t *test
 	u.User = url.UserPassword(role, pass)
 	out, past = startValidator(t, exe, startEnv(t, u.String()))
 	if !past || !strings.Contains(out, "Database schema verified through migration") {
-		t.Errorf("current schema, read-only login: the validator did not pass its schema check:\n%s", out)
+		t.Errorf("current schema, runtime login (rows only): the validator did not pass its schema check:\n%s", out)
 	}
 	if after := snapshot(t, cur); after != before {
 		t.Errorf("current schema: the validator wrote:\nbefore %+v\nafter  %+v", before, after)
