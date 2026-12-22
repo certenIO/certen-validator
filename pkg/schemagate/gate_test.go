@@ -527,6 +527,8 @@ func TestTheDeployRunsThePreflightBeforeAnyRestart(t *testing.T) {
 var dbReadOnly = map[string]bool{
 	"Runner": true, "Migration": true, "Migrations": true, "LatestVersion": true, "ApprovedFingerprint": true,
 	"BaselineFingerprint": true, "Lint": true, "Verify": true, "Fingerprint": true, "Catalog": true, "AdoptionPreflight": true,
+	// T-44: the server's major (one SELECT of server_version_num) and the per-major fingerprint choice and its refusals.
+	"ServerMajor": true, "MajorOfVersionNum": true, "BaselineMajor": true, "ErrUnknownServerMajor": true, "ErrBaselineMajor": true,
 }
 
 // dbExports lists the exported package-level names and methods declared in the non-test Go files of dir.
