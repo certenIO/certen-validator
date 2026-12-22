@@ -80,8 +80,9 @@ schema change.
 
 New migrations must obey the runner's rules: no `BEGIN`/`COMMIT` (the runner owns transactions), no
 session `SET`/`RESET`, and `-- schema: destructive-approved` on any `DROP`, or `ALTER TABLE … DROP /
-RENAME / SET NOT NULL`. Regenerate `db/schema.fingerprint` by running the fresh-install gate and taking
-the observed value; leave `db/baseline.fingerprint` alone.
+RENAME / SET NOT NULL`. Regenerate the approved fingerprint of each reviewed PostgreSQL major
+(`db/schema.fingerprint` for 15, `db/schema.pg16.fingerprint` for 16) by running the fresh-install gate on
+that major and taking the observed value; leave `db/baseline.fingerprint` (captured on 15) alone.
 
 **Gate:** `grep -r "MigrateUp" --include=*.go` returns nothing outside history; `go test ./db/` green;
 `schemamigrate -verify` green against a copy of production.

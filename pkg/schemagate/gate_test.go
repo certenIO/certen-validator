@@ -297,7 +297,93 @@ func TestCatalogIsTheProofsServiceCatalog(t *testing.T) {
 			t.Errorf("embedded %s differs from the file %s", m.Name, mine[i].Name)
 		}
 	}
+	// T-44: a catalog that holds every owner migration holds the owner's fingerprints too, one per reviewed PostgreSQL major
+	// and the baseline, file for file and byte for byte.
+	if len(mine) == len(owner) {
+		for _, b := range compareFingerprints(filepath.Join(repoRoot(t), "db"), filepath.Join(dir, "lift", "db")) {
+			t.Error(b)
+		}
+	}
 	t.Logf("%d migrations here equal the owner's first %d (owner holds %d)", len(mine), len(mine), len(owner))
+}
+
+// compareFingerprints returns every way the *.fingerprint files of two catalog directories differ: a name on one side only,
+// a different byte, or none at all.
+func compareFingerprints(mineDir, ownerDir string) []string {
+	read := func(dir string) (map[string]string, error) {
+		names, err := filepath.Glob(filepath.Join(dir, "*.fingerprint"))
+		out := map[string]string{}
+		for _, n := range names {
+			b, rerr := os.ReadFile(n)
+			if rerr != nil {
+				return nil, rerr
+			}
+			sum := sha256.Sum256(b)
+			out[filepath.Base(n)] = hex.EncodeToString(sum[:])
+		}
+		return out, err
+	}
+	mine, err := read(mineDir)
+	if err != nil {
+		return []string{err.Error()}
+	}
+	owner, err := read(ownerDir)
+	if err != nil {
+		return []string{err.Error()}
+	}
+	if len(mine) == 0 || len(owner) == 0 {
+		return []string{fmt.Sprintf("no fingerprint files: %d here, %d at the owner", len(mine), len(owner))}
+	}
+	var bad []string
+	for n, sum := range owner {
+		if m, ok := mine[n]; !ok {
+			bad = append(bad, fmt.Sprintf("fingerprint %s is the owner's only", n))
+		} else if m != sum {
+			bad = append(bad, fmt.Sprintf("fingerprint %s: SHA-256 %s here, %s at the owner", n, m, sum))
+		}
+	}
+	for n := range mine {
+		if _, ok := owner[n]; !ok {
+			bad = append(bad, fmt.Sprintf("fingerprint %s is not in the owner's catalog", n))
+		}
+	}
+	sort.Strings(bad)
+	return bad
+}
+
+func TestFingerprintComparisonReportsEachDrift(t *testing.T) {
+	files := map[string]string{"schema.fingerprint": "aa\n", "schema.pg16.fingerprint": "bb\n", "baseline.fingerprint": "cc\n"}
+	write := func(t *testing.T, f map[string]string) string {
+		dir := t.TempDir()
+		for n, b := range f {
+			if err := os.WriteFile(filepath.Join(dir, n), []byte(b), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return dir
+	}
+	owner := write(t, files)
+	if bad := compareFingerprints(write(t, files), owner); len(bad) != 0 {
+		t.Fatalf("equal fingerprints were reported: %v", bad)
+	}
+	for name, tc := range map[string]struct {
+		change func(map[string]string)
+		want   string
+	}{
+		"a changed byte":         {func(f map[string]string) { f["schema.pg16.fingerprint"] = "bX\n" }, "SHA-256"},
+		"a major missing here":   {func(f map[string]string) { delete(f, "schema.pg16.fingerprint") }, "the owner's only"},
+		"a major of its own":     {func(f map[string]string) { f["schema.pg17.fingerprint"] = "dd\n" }, "not in the owner's catalog"},
+		"no fingerprints at all": {func(f map[string]string) { clear(f) }, "no fingerprint files"},
+	} {
+		f := map[string]string{}
+		for n, b := range files {
+			f[n] = b
+		}
+		tc.change(f)
+		if bad := strings.Join(compareFingerprints(write(t, f), owner), "\n"); !strings.Contains(bad, tc.want) {
+			t.Errorf("%s: got %q, want a report containing %q", name, bad, tc.want)
+		}
+	}
 }
 
 func TestCatalogComparisonReportsEachDrift(t *testing.T) {

@@ -1151,7 +1151,7 @@ func runMigrationCommand(args []string) {
 		fingerprint, err = runner.Fingerprint(context.Background())
 		if err == nil {
 			var approved string
-			approved, err = schema.BaselineFingerprint()
+			approved, err = runner.BaselineFingerprint(context.Background())
 			if configured := os.Getenv("SCHEMA_FINGERPRINT"); err == nil && configured != "" && configured != approved {
 				err = fmt.Errorf("SCHEMA_FINGERPRINT does not match the reviewed catalog fingerprint")
 			}

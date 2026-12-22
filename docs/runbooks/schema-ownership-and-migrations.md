@@ -258,7 +258,7 @@ the per-start exclusive lock immediately.
 
 | Runbook item | Where it lives |
 |---|---|
-| One migration stream | `db/` (package `schema`): `migrations/00000_baseline.sql` + `00001…`, embedded; `schema.fingerprint` (after every migration) and `baseline.fingerprint` (the adopted production catalog) |
+| One migration stream | `db/` (package `schema`): `migrations/00000_baseline.sql` + `00001…`, embedded; `schema.fingerprint` (after every migration, PostgreSQL 15), `schema.pg16.fingerprint` (the same, PostgreSQL 16; other majors refused by name) and `baseline.fingerprint` (the adopted production catalog, PostgreSQL 15 only) |
 | Runner-written history with checksums | `certen_schema_history` (version, name, sha256, applied_at, applied_by, duration_ms); files never self-register |
 | Global lock and timeouts | one advisory lock over the whole run; `lock_timeout` and `statement_timeout` per file; a transactional file that hits `lock_timeout` is retried with backoff (default 4 retries from 1 s), a non-transactional one is not |
 | Fail fast | checksum mismatch, a gap, or an unknown version at or below the required one; a *newer* history row is allowed (rolling deploys) |
