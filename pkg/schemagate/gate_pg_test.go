@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
+	"fmt"
 	"io"
 	"net/url"
 	"os"
@@ -410,4 +411,51 @@ func mustURL(t *testing.T, s string) *url.URL {
 		t.Fatal(err)
 	}
 	return u
+}
+
+// T-44. `migrate adopt --dry-run`, run by the validator binary: the adoption baseline was captured on PostgreSQL 15, so only
+// there is the catalog compared with it (a fresh catalog is not production's, so the comparison names the baseline it used);
+// on any other major the validator stops naming the major, before any comparison. The database is unchanged either way.
+func TestAdoptDryRunTakesTheBaselineOfTheServersMajor(t *testing.T) {
+	exe := buildValidator(t)
+	dsn, db, _ := migrated(t)
+	// The legacy shape adoption expects: the baseline's schema_migrations table, no runner history.
+	if _, err := db.Exec("DROP TABLE public.certen_schema_history"); err != nil {
+		t.Fatal(err)
+	}
+	var legacy bool
+	if err := db.QueryRow("SELECT to_regclass('public.schema_migrations') IS NOT NULL").Scan(&legacy); err != nil || !legacy {
+		t.Fatalf("the fixture lacks the legacy schema_migrations table: %v", err)
+	}
+	var num int
+	if err := db.QueryRow("SELECT current_setting('server_version_num')::int").Scan(&num); err != nil {
+		t.Fatal(err)
+	}
+	major := num / 10000
+	before := snapshot(t, db)
+	cmd := exec.Command(exe, "migrate", "adopt", "--dry-run")
+	cmd.Dir = t.TempDir()
+	cmd.Env = startEnv(t, dsn)
+	raw, err := cmd.CombinedOutput()
+	out := string(raw)
+	if err == nil {
+		t.Fatalf("PostgreSQL %d: adopt --dry-run of a catalog that is not production's passed:\n%s", major, out)
+	}
+	baseline, berr := schema.BaselineFingerprint(schema.BaselineMajor)
+	if berr != nil {
+		t.Fatal(berr)
+	}
+	if major == schema.BaselineMajor {
+		if !strings.Contains(out, "schema fingerprint mismatch") || !strings.Contains(out, "expected "+baseline) {
+			t.Errorf("PostgreSQL %d: adopt --dry-run did not compare with the PostgreSQL 15 baseline:\n%s", major, out)
+		}
+	} else {
+		if !strings.Contains(out, fmt.Sprintf("adoption on PostgreSQL major %d is refused", major)) || strings.Contains(out, "fingerprint mismatch") {
+			t.Errorf("PostgreSQL %d: adopt --dry-run was not refused by the server's major before any comparison:\n%s", major, out)
+		}
+	}
+	t.Logf("PostgreSQL %d: %s", major, strings.TrimSpace(out[strings.LastIndex(strings.TrimSpace(out), "\n")+1:]))
+	if after := snapshot(t, db); after != before {
+		t.Errorf("adopt --dry-run wrote:\nbefore %+v\nafter  %+v", before, after)
+	}
 }
