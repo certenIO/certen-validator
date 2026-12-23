@@ -303,7 +303,8 @@ func TestMainWiresTheUpgraderAloneAndGivesItNoConsensusObject(t *testing.T) {
 // channel decoder (a module that had no line at all). Promotions of an already present indirect requirement to a direct one
 // add no line; they are named in allowedDirectRequirements below.
 var namedNewRequirements = map[string]string{
-	"github.com/andybalholm/brotli": "v1.1.1",
+	// raised from v1.1.1 to the release that converts an end of input inside a stream (see the strictbrotli pin test)
+	"github.com/andybalholm/brotli": "v1.2.7",
 }
 
 // RB11-F1 promotes lukechampine.com/blake3 (already an indirect requirement) to a direct one for the Adiri record digest. The
@@ -381,8 +382,8 @@ var allowedDirectRequirements = map[string]string{
 	"gitlab.com/accumulatenetwork/accumulate": "v1.4.7-0.20260926030013-e1d1db9ebb7c", "go.etcd.io/bbolt": "v1.4.3",
 	"golang.org/x/crypto": "v0.55.0", "google.golang.org/api": "v0.278.0", "gopkg.in/yaml.v3": "v3.0.1",
 	// RB11-D2: the Brotli channel decoder and the KZG blob-proof verifier (go-eth-kzg, the pure-Go backend of go-ethereum's
-	// crypto/kzg4844, promoted from indirect so the hash-checked ceremony setup can be loaded)
-	"github.com/andybalholm/brotli": "v1.1.1", "github.com/crate-crypto/go-eth-kzg": "v1.5.0",
+	// crypto/kzg4844, promoted from indirect so the hash-checked ceremony setup can be loaded); Brotli later raised to v1.2.7
+	"github.com/andybalholm/brotli": "v1.2.7", "github.com/crate-crypto/go-eth-kzg": "v1.5.0",
 	// RB11-F1: the Adiri record digest (BLAKE3), promoted from indirect without a version change (see
 	// TestGoModKeepsEveryRequirementVersionOfTheFrameworkBase)
 	"lukechampine.com/blake3": "v1.2.1",
