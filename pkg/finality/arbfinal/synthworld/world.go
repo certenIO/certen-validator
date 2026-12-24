@@ -446,6 +446,9 @@ func nodesOf(label string, n int) [][32]byte {
 	return out
 }
 
+// BasePins is the pins file the worlds are built on. A published set is made again under the pins of its publication, not under those embedded now.
+var BasePins = finality.EmbeddedPinsBytes
+
 // L1Head builds the synthetic LC whose finalized execution head is exec, and the pins file that anchors its committee: the
 // embedded pins with eth_sepolia.anchors replaced by one synthetic entry. The slots lie in the Gloas era of the embedded fork
 // table (period 1379), so no part of the verification is bypassed: the real fork versions, genesis root and 342 floor apply.
@@ -499,7 +502,7 @@ func L1Head(exec [32]byte) (ethl1.LC, []byte) {
 		AnchorBody: ethl1.LB{Layout: ethl1.LayoutNone, SSZ: committee}, FinalUpdate: ethl1.LB{Layout: ethl1.LayoutGloas, SSZ: out}}
 
 	var pf map[string]json.RawMessage
-	if err := json.Unmarshal(finality.EmbeddedPinsBytes(), &pf); err != nil {
+	if err := json.Unmarshal(BasePins(), &pf); err != nil {
 		panic(err)
 	}
 	var es map[string]json.RawMessage
