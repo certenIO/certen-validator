@@ -77,12 +77,13 @@ func TestSet5ManifestPinsEveryFileAndTheEmbeddedPinsDigest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ext, err := base.Extend(finality.EmbeddedPinsBytes(), links)
+	ledger := withoutLaterGames(t)
+	ext, err := base.Extend(ledger, links)
 	if err != nil {
-		t.Fatalf("the embedded pins %s do not extend the pins the set was judged under: %v", finality.PinsSHA256, err)
+		t.Fatalf("the embedded pins %s, but for the two later games, do not extend the pins the set was judged under: %v", finality.PinsSHA256, err)
 	}
-	if h, _ := ext.Identity(); h != finality.PinsSHA256 {
-		t.Fatalf("the extension hashes to %s, the verifier embeds %s", h, finality.PinsSHA256)
+	if h, _ := ext.Identity(); h != FileSHA256(ledger) {
+		t.Fatalf("the extension hashes to %s, its bytes to %s", h, FileSHA256(ledger))
 	}
 	listed := map[string]bool{"manifest.json": true, "MANIFEST.sha256": true, ".gitattributes": true}
 	for name, h := range m.Files {
@@ -112,7 +113,8 @@ func TestSet5ManifestPinsEveryFileAndTheEmbeddedPinsDigest(t *testing.T) {
 
 func TestSet5PinsMainCarriesTheEmbeddedBaseSepoliaSectionByteForByteInValue(t *testing.T) {
 	var emb, set map[string]json.RawMessage
-	if err := json.Unmarshal(finality.EmbeddedPinsBytes(), &emb); err != nil {
+	// the two later builds of the dispute game are of level 3, which this set does not judge
+	if err := json.Unmarshal(withoutLaterGames(t), &emb); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := ReadFile(setDir5, "pins/main.json")
@@ -229,4 +231,34 @@ func TestSet1PreDenimLegsAreJudgedTheSameUnderPinsWithThePostDenimRow(t *testing
 	if n != 6 {
 		t.Fatal(n)
 	}
+}
+
+// withoutLaterGames is the embedded pins file without the two implementations of Base's dispute games that T-145 added. An extension of the ledger changes
+// nothing else, and the hash, that of the file of VR-F50, shows that T-145 added those two rows and changed nothing.
+func withoutLaterGames(t *testing.T) []byte {
+	t.Helper()
+	var all map[string]any
+	d := json.NewDecoder(bytes.NewReader(finality.EmbeddedPinsBytes()))
+	d.UseNumber()
+	if err := d.Decode(&all); err != nil {
+		t.Fatal(err)
+	}
+	rows := all["base_sepolia"].(map[string]any)["impl_pins"].(map[string]any)
+	for _, code := range []string{"0x8880d99d523fdfa74d48e83e7cd9f2ce05823964481c164b96d7b3be7b9357ad", "0x5b70dcfd6e9093ad1ad7fb642ca7304b7e6c0d6e35ca27626c2a7ac01cc307a2"} {
+		if rows[code] == nil {
+			t.Fatalf("%s is not pinned", code)
+		}
+		delete(rows, code)
+	}
+	var out bytes.Buffer
+	e := json.NewEncoder(&out)
+	e.SetEscapeHTML(false)
+	e.SetIndent("", "  ")
+	if err := e.Encode(all); err != nil {
+		t.Fatal(err)
+	}
+	if h := FileSHA256(out.Bytes()); h != "ffa70d97d383fb5833a6d4e16d8534bb2635720c1fd6230e4c7595e4d130e976" {
+		t.Fatalf("without the two rows the file hashes to %s", h)
+	}
+	return out.Bytes()
 }

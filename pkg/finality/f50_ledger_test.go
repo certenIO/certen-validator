@@ -3,8 +3,10 @@
 package finality
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -28,6 +30,40 @@ func f50Base(t *testing.T) (*Pins, []byte) {
 		t.Fatal(err)
 	}
 	return p, raw
+}
+
+// ledgerOnlySHA256 is the file with the ledger extension of VR-F50 and nothing else.
+const ledgerOnlySHA256 = "ffa70d97d383fb5833a6d4e16d8534bb2635720c1fd6230e4c7595e4d130e976"
+
+// ledgerOnly is the embedded file without the two implementations of Base's dispute games that T-145 added (0x4234216f.. of 2026-11-04 and 0xbd53275a.. of
+// 2026-12-05). An extension of the ledger may change nothing else, so it is judged on these bytes. That their hash is the one of VR-F50 shows that T-145 added
+// those two rows and changed nothing.
+func ledgerOnly(t *testing.T) []byte {
+	t.Helper()
+	var all map[string]any
+	d := json.NewDecoder(bytes.NewReader(EmbeddedPinsBytes()))
+	d.UseNumber()
+	if err := d.Decode(&all); err != nil {
+		t.Fatal(err)
+	}
+	rows := all["base_sepolia"].(map[string]any)["impl_pins"].(map[string]any)
+	for _, code := range []string{"0x8880d99d523fdfa74d48e83e7cd9f2ce05823964481c164b96d7b3be7b9357ad", "0x5b70dcfd6e9093ad1ad7fb642ca7304b7e6c0d6e35ca27626c2a7ac01cc307a2"} {
+		if rows[code] == nil {
+			t.Fatalf("%s is not pinned", code)
+		}
+		delete(rows, code)
+	}
+	var out bytes.Buffer
+	e := json.NewEncoder(&out)
+	e.SetEscapeHTML(false)
+	e.SetIndent("", "  ")
+	if err := e.Encode(all); err != nil {
+		t.Fatal(err)
+	}
+	if sum := sha256.Sum256(out.Bytes()); hex.EncodeToString(sum[:]) != ledgerOnlySHA256 {
+		t.Fatalf("without the two rows the file hashes to %x", sum)
+	}
+	return out.Bytes()
 }
 
 func TestVRF50TheEmbeddedLedgerRunsFrom1378To1445AndReDerivesFromTheRootPin(t *testing.T) {
@@ -62,12 +98,12 @@ func TestVRF50TheEmbeddedPinsExtendThePublishedPinsAndAForgedOrMissingLinkIsRefu
 	if err != nil {
 		t.Fatal(err)
 	}
-	ext, err := base.Extend(EmbeddedPinsBytes(), links)
+	ext, err := base.Extend(ledgerOnly(t), links)
 	if err != nil {
 		t.Fatalf("near miss: the embedded file over the published one is refused: %v", err)
 	}
-	if h, _ := ext.Identity(); h != PinsSHA256 {
-		t.Fatalf("extension identity %s, PinsSHA256 %s", h, PinsSHA256)
+	if h, _ := ext.Identity(); h != ledgerOnlySHA256 {
+		t.Fatalf("extension identity %s, not %s", h, ledgerOnlySHA256)
 	}
 	// a forged link: one byte of the sync aggregate signature of period 1400's link flipped
 	forged := make(map[uint64][]byte, len(links))
@@ -80,7 +116,7 @@ func TestVRF50TheEmbeddedPinsExtendThePublishedPinsAndAForgedOrMissingLinkIsRefu
 	b := append([]byte(nil), links[1400]...)
 	b[len(b)-20] ^= 0x01
 	forged[1400] = b
-	if _, err := base.Extend(EmbeddedPinsBytes(), forged); err == nil {
+	if _, err := base.Extend(ledgerOnly(t), forged); err == nil {
 		t.Fatal("a forged link of period 1400 was accepted")
 	} else {
 		var st *State
@@ -90,7 +126,7 @@ func TestVRF50TheEmbeddedPinsExtendThePublishedPinsAndAForgedOrMissingLinkIsRefu
 	}
 	// a missing link
 	delete(forged, 1400)
-	if _, err := base.Extend(EmbeddedPinsBytes(), forged); err == nil {
+	if _, err := base.Extend(ledgerOnly(t), forged); err == nil {
 		t.Fatal("a ledger with no link for period 1400 was accepted")
 	}
 }
