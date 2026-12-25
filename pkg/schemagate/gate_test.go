@@ -129,6 +129,22 @@ func repoRoot(t *testing.T) string {
 	return root
 }
 
+// anotherRepository says that a folder directly under the root holds the Go module of another repository: CI checks
+// certen-proofs-service out there (schema.yml). What the scans leave out of this repository is named in them.
+func anotherRepository(root, dir string) bool {
+	rel, err := filepath.Rel(root, dir)
+	if err != nil || rel == "." || strings.ContainsRune(rel, filepath.Separator) {
+		return false
+	}
+	name := func(dir string) string {
+		b, _ := os.ReadFile(filepath.Join(dir, "go.mod"))
+		line, _, _ := strings.Cut(string(b), "\n")
+		return strings.TrimSpace(strings.TrimPrefix(line, "module "))
+	}
+	module := name(dir)
+	return module != "" && !strings.HasPrefix(module+"/", name(root)+"/")
+}
+
 // No code of the validator - its main, its commands, its packages - calls a Runner method that writes the schema.
 func TestNoValidatorCodeWritesTheSchema(t *testing.T) {
 	root := repoRoot(t)
@@ -140,6 +156,9 @@ func TestNoValidatorCodeWritesTheSchema(t *testing.T) {
 		}
 		rel := filepath.ToSlash(strings.TrimPrefix(p, root))
 		if d.IsDir() {
+			if anotherRepository(root, p) {
+				return filepath.SkipDir
+			}
 			switch strings.TrimPrefix(rel, "/") {
 			case "db", ".git", "accumulate-lite-client-2", "vendor", "node_modules":
 				return filepath.SkipDir
@@ -185,6 +204,23 @@ func TestNoValidatorCodeWritesTheSchema(t *testing.T) {
 	}
 	for _, f := range found {
 		t.Errorf("writes the shared schema: %s", f)
+	}
+}
+
+func TestOnlyAnotherRepositoryIsLeftOut(t *testing.T) {
+	root := t.TempDir()
+	const own = "github.com/certen/independant-validator"
+	for dir, module := range map[string]string{".": own, "certen-proofs-service": "github.com/certen/proofs-service", "genesis": own + "/genesis",
+		"pkg/other": "example.com/other", "certen-contracts/kit": "certen.dev/kit", "likewise": own + "-tools"} {
+		if err := errors.Join(os.MkdirAll(filepath.Join(root, dir), 0o755), os.WriteFile(filepath.Join(root, dir, "go.mod"), []byte("module "+module+"\r\n\ngo 1.25\n"), 0o644)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for dir, want := range map[string]bool{".": false, "certen-proofs-service": true, "likewise": true, "genesis": false, "pkg": false, "pkg/other": false,
+		"certen-contracts": false, "certen-contracts/kit": false} {
+		if got := anotherRepository(root, filepath.Join(root, dir)); got != want {
+			t.Errorf("%s: %v", dir, got)
+		}
 	}
 }
 
@@ -444,6 +480,9 @@ func TestNoOperatorTextPointsAtARefusedWriter(t *testing.T) {
 		}
 		rel := strings.TrimPrefix(filepath.ToSlash(strings.TrimPrefix(p, root)), "/")
 		if d.IsDir() {
+			if anotherRepository(root, p) {
+				return filepath.SkipDir
+			}
 			switch rel {
 			case "db", "docs", ".git", "accumulate-lite-client-2", "vendor", "node_modules", "pkg/schemagate":
 				return filepath.SkipDir
@@ -667,6 +706,9 @@ func TestNoSQLFileOutsideTheCatalog(t *testing.T) {
 		}
 		rel := strings.TrimPrefix(filepath.ToSlash(strings.TrimPrefix(p, root)), "/")
 		if d.IsDir() {
+			if anotherRepository(root, p) {
+				return filepath.SkipDir
+			}
 			switch rel {
 			case "db", "docs", ".git", "accumulate-lite-client-2", "vendor", "node_modules":
 				return filepath.SkipDir
