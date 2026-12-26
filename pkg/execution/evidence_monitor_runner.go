@@ -79,8 +79,8 @@ func (m *EvidenceMonitor) runOnce(ctx context.Context, logf func(string, ...inte
 		if vErr := runner.Verify(passCtx, required); vErr != nil {
 			metrics.SetSchemaBehindBinary(true)
 			logf("[EVIDENCE] SCHEMA BEHIND BINARY: this database does not satisfy catalog %s (%v). "+
-				"A restart of this binary will fail on startup. Migrate before rolling: "+
-				"cmd/schemamigrate, or MIGRATE_ON_START=true.", required, vErr)
+				"A restart of this binary will fail on startup. Before rolling, certen-proofs-service applies the schema: "+
+				"its schemamigrate (the validator only verifies).", required, vErr)
 		} else {
 			metrics.SetSchemaBehindBinary(false)
 		}

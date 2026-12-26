@@ -132,11 +132,17 @@ for svc in "${SERVICES[@]}"; do
 done
 ok "all seven images built"
 
-# The schema owner applies any pending DDL once, before a validator is restarted. Validators themselves
-# run verify-only and therefore never need DDL privileges or race each other during startup.
-log "Schema migration"
-docker compose run --rm --no-deps validator-1 ./validator migrate up >/tmp/certen-schema-migrate.log 2>&1 \
-    || { tail -80 /tmp/certen-schema-migrate.log >&2; die "schema migration failed; no validator was restarted"; }
+# A verify-only validator refuses MIGRATE_ON_START in any true spelling (VR C14 WP3). Read it as each container gets it.
+log "Schema owner preflight (MIGRATE_ON_START, every validator)"
+deploy/schema-owner-preflight.sh "${SERVICES[@]}" \
+    || die "a validator would refuse to start: remove MIGRATE_ON_START (or set it false) wherever it is set; no validator was restarted"
+
+# The schema owner, certen-proofs-service, applies any pending DDL (its schemamigrate) BEFORE this script runs (VR C14
+# WP3). Validators never write the schema: this step only verifies that the database holds the new image's catalog, and
+# stops before any restart if it does not.
+log "Schema check (verify-only; certen-proofs-service applies the schema)"
+docker compose run --rm --no-deps validator-1 ./validator migrate verify >/tmp/certen-schema-migrate.log 2>&1 \
+    || { tail -80 /tmp/certen-schema-migrate.log >&2; die "schema is older than the new validator catalog: run certen-proofs-service schemamigrate first; no validator was restarted"; }
 ok "schema catalog is current"
 
 # ---------------------------------------------------------------------------
