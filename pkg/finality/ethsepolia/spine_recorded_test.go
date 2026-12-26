@@ -18,7 +18,7 @@ import (
 
 func recordedProver(t testing.TB, l recordedLeg, src HeaderSource, store finality.CaptureStore, clk *fakeClock, budget time.Duration) *Prover {
 	t.Helper()
-	p := &Prover{Source: l.source, Exec: src, Pins: embeddedPinsT(t), Verifier: New(), ExtraLinks: l.source.links, Store: store, SpineBudget: budget}
+	p := &Prover{Source: l.source, Exec: src, Pins: rootOnlyPinsT(t), Verifier: New(), ExtraLinks: l.source.links, Store: store, SpineBudget: budget}
 	if clk != nil {
 		p.Now = clk.Now
 	}
@@ -43,7 +43,7 @@ func TestRecordedLegsBuildByteIdenticalThroughTheKeptSpineAndVerify(t *testing.T
 		if !bytes.Equal(add.Evidence, l.ev) {
 			t.Fatalf("%s: the evidence is not the recorded evidence", id)
 		}
-		if _, err := New().Verify(embeddedPinsT(t), l.ref, add.Evidence); err != nil {
+		if _, err := New().Verify(rootOnlyPinsT(t), l.ref, add.Evidence); err != nil {
 			t.Fatalf("%s: %v", id, err)
 		}
 		spans := spansOf(l)
@@ -91,7 +91,7 @@ func TestADayOldLegCompletesInThePlannedNumberOfAttemptsWithTheProgressStateBetw
 			if add == nil || pend != nil || !bytes.Equal(add.Evidence, l.ev) {
 				t.Fatalf("attempt %d of %d should complete: add %v pend %v", a+1, len(plan), add != nil, pend)
 			}
-			if _, err := New().Verify(embeddedPinsT(t), l.ref, add.Evidence); err != nil {
+			if _, err := New().Verify(rootOnlyPinsT(t), l.ref, add.Evidence); err != nil {
 				t.Fatal(err)
 			}
 			break
@@ -154,7 +154,7 @@ func TestACorruptedKeptChunkIsReplacedAndTheVerifierRefusesTheSameCorruption(t *
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, verr := New().Verify(embeddedPinsT(t), l.ref, ev)
+	_, verr := New().Verify(rootOnlyPinsT(t), l.ref, ev)
 	s, ok := finality.AsNamed(verr)
 	if !ok || s.Code != "finality_header_chain_broken" {
 		t.Fatalf("the verifier answered %v to a spine with a substituted header", verr)
@@ -174,7 +174,7 @@ func TestElevenLegsOfOneFinalityUpdateDrainOnTheFirstTicksAndShareTheirChunks(t 
 	idxs := []int{4637, 4300, 3900, 3500, 3100, 2700, 2300, 1900, 1400, 800, 300}
 	done := make([]bool, len(idxs))
 	remaining := len(idxs)
-	pins := embeddedPinsT(t)
+	pins := rootOnlyPinsT(t)
 	rounds := 0
 	for remaining > 0 && rounds < 40 {
 		rounds++

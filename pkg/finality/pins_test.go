@@ -51,9 +51,15 @@ func TestTheInitialPinsHoldExactlyTheSepoliaNetworkSectionOfSection42(t *testing
 	}
 	if e.ChainID != 11155111 || e.GenesisValidatorsRoot != "0xd8ea171f3c94aea21ebc42a1ed61052acf3f9209c00e4efbaaddac09ed9b8078" ||
 		e.GenesisTime != 1655733600 || e.Spec != "consensus-specs v1.7.0-beta.4 aa16bb4c" || e.SyncCommitteeSize != 512 ||
-		e.MinParticipants != 342 || e.EpochsPerPeriod != 256 || e.MaxLinks != 64 || e.MaxSpineHeaders != 16384 || len(e.Anchors) != 1 || e.Anchors[0].Period != 1378 ||
+		e.MinParticipants != 342 || e.EpochsPerPeriod != 256 || e.MaxLinks != 64 || e.MaxSpineHeaders != 16384 || len(e.Anchors) != 68 || e.Anchors[0].Period != 1378 ||
 		e.Anchors[0].BlockRoot != "0x5f71d7f650f9252b48749b5f062c0c234e01afd69f364ab600e2b6051494b20d" || e.Anchors[0].WspEpochs < MinWspEpochs {
 		t.Fatalf("%+v", e)
+	}
+	// VR-F50: after the root pin, one committee_root entry per period 1379..1445, none with a block_root, none widening wsp_epochs
+	for i, a := range e.Anchors[1:] {
+		if a.Period != 1379+uint64(i) || a.BlockRoot != "" || a.WspEpochs > e.Anchors[0].WspEpochs || len(a.CommitteeRoot) != 66 || len(a.LinkSHA256) != 64 {
+			t.Fatalf("anchor %d: %+v", i+1, a)
+		}
 	}
 	type row struct {
 		name    string

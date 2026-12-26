@@ -204,6 +204,30 @@ func loadRecorded(t testing.TB, id string) recordedLeg {
 	return recordedLeg{ref: refOf(t, lj), ev: ev, body: body, source: &replay{final: body.LC.FinalUpdate.SSZ, links: links}, hdrs: h}
 }
 
+// publishedRootOnlyPinsRaw is the pins file 9f4fc10f, embedded until VR-F50 extended its Sepolia ledger past the root pin, kept byte for
+// byte in ../testdata/pins_published_9f4fc10f. The recorded legs here were built and judged under it, so the tests that rebuild them
+// byte for byte use it; the extended embedded ledger anchors them later (TestTheExtendedLedgerAnchorsARecordedLegAtItsLatestEntry).
+func publishedRootOnlyPinsRaw(t testing.TB) []byte {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("..", "testdata", "pins_published_9f4fc10f", "finality-pins.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := sha256.Sum256(raw); hex.EncodeToString(s[:]) != "9f4fc10feca95909272c9f6eaef1a38d7a06110cfead0a88cb79e8ffd7a3d1cf" {
+		t.Fatalf("the published root-only pins fixture hashes to %x", s)
+	}
+	return raw
+}
+
+func rootOnlyPinsT(t testing.TB) *finality.Pins {
+	t.Helper()
+	p, err := finality.ParsePinsOverride(publishedRootOnlyPinsRaw(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
 func embeddedPinsT(t testing.TB) *finality.Pins {
 	t.Helper()
 	p, err := finality.EmbeddedPins()
@@ -213,11 +237,36 @@ func embeddedPinsT(t testing.TB) *finality.Pins {
 	return p
 }
 
-// Under the root-only embedded ledger the production Prover anchors every proof at the root pin (period 1378) with the best update
-// of every period up to the signature period as in-evidence links, and what it builds is byte for byte the recorded evidence, which
-// the verifier accepts under the embedded pins.
-func TestTheProverAnchorsAtTheRootPinWithInEvidenceLinks(t *testing.T) {
+// VR-F50: under the extended embedded ledger (periods 1378..1445) the production Prover anchors a recorded leg at the latest ledger
+// entry at or below its signature period, with the links from there only, and the verifier accepts that evidence under the embedded
+// pins; the root-anchored evidence recorded under 9f4fc10f is still accepted under them too (the root pin is unchanged).
+func TestTheExtendedLedgerAnchorsARecordedLegAtItsLatestEntry(t *testing.T) {
 	pins := embeddedPinsT(t)
+	l := loadRecorded(t, "gloas_latest")
+	p := &Prover{Source: l.source, Exec: l.hdrs, Pins: pins, Verifier: New(), ExtraLinks: l.source.links}
+	add, pend, err := p.BuildLeg(context.Background(), l.ref)
+	if err != nil || add == nil || pend != nil {
+		t.Fatalf("add %v pend %v err %v", add != nil, pend, err)
+	}
+	if bytes.Equal(add.Evidence, l.ev) || len(add.Evidence) >= len(l.ev) {
+		t.Fatalf("the extended ledger did not shorten the evidence (%d B, recorded %d B)", len(add.Evidence), len(l.ev))
+	}
+	if _, err := New().Verify(pins, l.ref, add.Evidence); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := New().Verify(pins, l.ref, l.ev); err != nil {
+		t.Fatalf("the root-anchored recorded evidence under the extended ledger: %v", err)
+	}
+	if _, err := New().Verify(rootOnlyPinsT(t), l.ref, add.Evidence); err == nil {
+		t.Fatal("evidence anchored past the root pin was accepted under the root-only pins")
+	}
+}
+
+// Under the root-only ledger of the published pins 9f4fc10f the production Prover anchors every proof at the root pin (period 1378) with the best update
+// of every period up to the signature period as in-evidence links, and what it builds is byte for byte the recorded evidence, which
+// the verifier accepts under those pins.
+func TestTheProverAnchorsAtTheRootPinWithInEvidenceLinks(t *testing.T) {
+	pins := rootOnlyPinsT(t)
 	for id, links := range map[string]int{"gloas_latest": 13, "gloas_period": 2, "legacy": 0} {
 		l := loadRecorded(t, id)
 		p := &Prover{Source: l.source, Exec: l.hdrs, Pins: pins, Verifier: New(), ExtraLinks: l.source.links}
@@ -239,7 +288,7 @@ func TestTheProverAnchorsAtTheRootPinWithInEvidenceLinks(t *testing.T) {
 
 func pinsWithMaxLinks(t testing.TB, n int) *finality.Pins {
 	t.Helper()
-	raw := bytes.Replace(finality.EmbeddedPinsBytes(), []byte(`"max_links": 64`), []byte(fmt.Sprintf(`"max_links": %d`, n)), 1)
+	raw := bytes.Replace(publishedRootOnlyPinsRaw(t), []byte(`"max_links": 64`), []byte(fmt.Sprintf(`"max_links": %d`, n)), 1)
 	p, err := finality.ParsePinsOverride(raw)
 	if err != nil {
 		t.Fatal(err)
@@ -260,7 +309,7 @@ func pendingFields(t testing.TB, pend *finality.PendingState) map[string]any {
 // ledger publication; at exactly max_links it still builds.
 func TestTheProverAnswersLedgerIncompleteBeyondMaxLinksWithAnETAFromThePublication(t *testing.T) {
 	l := loadRecorded(t, "gloas_latest")
-	pins := embeddedPinsT(t)
+	pins := rootOnlyPinsT(t)
 	pub, err := time.Parse(time.RFC3339, pins.PublishedUTC)
 	if err != nil {
 		t.Fatal(err)

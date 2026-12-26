@@ -3,6 +3,7 @@
 package finality
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -78,17 +79,46 @@ func TestSet3ManifestPinsEveryFileAndOnlyThoseFiles(t *testing.T) {
 	if got := sha256.Sum256(set3Read(t, "pins/embedded.json")); hex.EncodeToString(got[:]) != set3EmbeddedPinsSHA256 {
 		t.Errorf("pins/embedded.json is not the embedded pins file as published (%x)", got)
 	}
-	section := func(raw []byte) string {
+	// since VR-F50 the embedded Sepolia section is an extension of the one the cases were judged under (V2_SPEC_S7 4.3): every field
+	// but the ledger is identical, and the ledger the cases were judged under is a prefix of the embedded one, entry for entry
+	section := func(raw []byte) (map[string]json.RawMessage, []json.RawMessage) {
 		var doc struct {
-			Eth json.RawMessage `json:"eth_sepolia"`
+			Eth map[string]json.RawMessage `json:"eth_sepolia"`
 		}
 		if err := json.Unmarshal(raw, &doc); err != nil {
 			t.Fatal(err)
 		}
-		return string(doc.Eth)
+		var anchors []json.RawMessage
+		if err := json.Unmarshal(doc.Eth["anchors"], &anchors); err != nil {
+			t.Fatal(err)
+		}
+		delete(doc.Eth, "anchors")
+		return doc.Eth, anchors
 	}
-	if section(set3Read(t, "pins/embedded.json")) != section(embeddedPins) {
-		t.Errorf("the eth_sepolia section of the embedded pins differs from the one the set's ledger cases were judged under")
+	compact := func(m json.RawMessage) string {
+		var b bytes.Buffer
+		if err := json.Compact(&b, m); err != nil {
+			t.Fatal(err)
+		}
+		return b.String()
+	}
+	judgedRest, judgedLedger := section(set3Read(t, "pins/embedded.json"))
+	nowRest, nowLedger := section(embeddedPins)
+	if len(judgedRest) != len(nowRest) {
+		t.Errorf("the eth_sepolia section of the embedded pins has %d fields besides the ledger, the judged one %d", len(nowRest), len(judgedRest))
+	}
+	for k, v := range judgedRest {
+		if w, ok := nowRest[k]; !ok || compact(v) != compact(w) {
+			t.Errorf("eth_sepolia.%s of the embedded pins differs from the one the set's ledger cases were judged under", k)
+		}
+	}
+	if len(judgedLedger) == 0 || len(nowLedger) < len(judgedLedger) {
+		t.Fatalf("the embedded ledger has %d entries, the judged one %d", len(nowLedger), len(judgedLedger))
+	}
+	for i := range judgedLedger {
+		if compact(judgedLedger[i]) != compact(nowLedger[i]) {
+			t.Errorf("ledger entry %d of the embedded pins differs from the one the set's ledger cases were judged under", i)
+		}
 	}
 	if len(m.Cases) < 21 {
 		t.Errorf("%d cases", len(m.Cases))

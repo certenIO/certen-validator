@@ -23,7 +23,7 @@ func TestRB12AFinalizedSpineThatDoesNotFitOneAttemptIsResumedNotRestarted(t *tes
 	l := loadRecorded(t, "gloas_latest")
 	clk := newClock()
 	src := recordedModel(l, clk, 500*time.Millisecond, 300*time.Second)
-	p := &Prover{Source: l.source, Exec: src, Pins: embeddedPinsT(t), Verifier: New(), ExtraLinks: l.source.links, Now: clk.Now}
+	p := &Prover{Source: l.source, Exec: src, Pins: rootOnlyPinsT(t), Verifier: New(), ExtraLinks: l.source.links, Now: clk.Now}
 
 	attempts, done := 0, false
 	for attempts < 60 && !done {

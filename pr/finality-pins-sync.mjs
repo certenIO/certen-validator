@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// finality-pins-sync: compares the finality pins file and its SHA-256 constant across the three repositories (V2_SPEC_S7 4.1, RB12-OPS-A1).
+// finality-pins-sync: compares the finality pins file and its SHA-256 constant across the repositories that hold a copy (V2_SPEC_S7 4.1, RB12-OPS-A1).
 //
-//   node scripts/finality-pins-sync.mjs --validator <certen-validator checkout> --sdk <certen-sdk checkout> [--contracts <this repo>] [--json]
+//   node scripts/finality-pins-sync.mjs --validator <certen-validator checkout> --sdk <certen-sdk checkout> [--proofs <certen-proofs-service checkout>] [--contracts <this repo>] [--json]
 //
 // The canonical copy is evm/deployments/finality-pins.json of certen-contracts (this repository unless --contracts says otherwise). The
 // check is byte for byte, offline, with no dependency but node:
@@ -13,9 +13,13 @@
 //   sdk.file                 packages/verify/src/proof-v2/finality/finality-pins.json is the canonical file, byte for byte
 //   sdk.constant             the PINS_SHA256 constant of .../finality/pins.ts is the SHA-256 of the canonical file
 //   sdk.embedded             the EMBEDDED_PINS_TEXT literal of .../finality/pins-embedded.ts is the canonical file, byte for byte
+//   proofs.file              pkg/outcome/finality/finality-pins.json (the outcome worker's copy) is the canonical file, byte for byte
+//   proofs.constant          the pinsHash constant of pkg/outcome/finality/pins.go is the SHA-256 of the canonical file
 //   links.<period>.<repo>    the light-client link <period>.ssz that the ledger of the pins names: the canonical copy
 //                            (evm/deployments/finality-pins-links/), the validator copy (pkg/finality/pins-links/) and the SDK copy
 //                            (EMBEDDED_LINKS_BASE64 of .../finality/pins-links-embedded.ts) are the same bytes, and none is missing
+//
+// Without --proofs that copy is not compared, and the output says so.
 //
 // A missing file, a constant or literal that cannot be found, and a difference are all failures, each named by its check id. Exit status:
 // 0 every check passed, 1 at least one failed, 2 usage error. Prints a table (or JSON with --json).
@@ -33,6 +37,7 @@ export const PATHS = {
     embedded: 'packages/verify/src/proof-v2/finality/pins-embedded.ts',
     links: 'packages/verify/src/proof-v2/finality/pins-links-embedded.ts',
   },
+  proofs: { file: 'pkg/outcome/finality/finality-pins.json', constant: 'pkg/outcome/finality/pins.go' },
 };
 
 const sha256 = (b) => createHash('sha256').update(b).digest('hex');
@@ -101,7 +106,7 @@ function linksOfDir(root, rel) {
   return out;
 }
 
-export function compare({ contracts, validator, sdk }) {
+export function compare({ contracts, validator, sdk, proofs }) {
   const r = [];
   const canon = need(r, 'contracts.file', 'contracts', 'canonical file present', contracts, PATHS.contracts.file);
   if (canon === null) return r;
@@ -126,17 +131,18 @@ export function compare({ contracts, validator, sdk }) {
     check(r, 'contracts.sha256-file', 'contracts', 'finality-pins.sha256 names the file hash', want, named, named === want);
   }
 
-  for (const [repo, root] of [['validator', validator], ['sdk', sdk]]) {
+  for (const [repo, root] of [['validator', validator], ['sdk', sdk], ...(proofs ? [['proofs', proofs]] : [])]) {
     const p = PATHS[repo];
     const b = need(r, `${repo}.file`, repo, 'pins file', root, p.file);
     if (b !== null) check(r, `${repo}.file`, repo, 'pins file == canonical, byte for byte', want, sha256(b), b.equals(canon));
 
     const ct = need(r, `${repo}.constant`, repo, 'SHA-256 constant', root, p.constant);
     if (ct !== null) {
-      const re = repo === 'validator' ? /const\s+PinsSHA256\s*=\s*"([0-9a-f]{64})"/ : /export\s+const\s+PINS_SHA256\s*=\s*['"]([0-9a-f]{64})['"]/;
+      const [name, re] = { validator: ['PinsSHA256', /const\s+PinsSHA256\s*=\s*"([0-9a-f]{64})"/], sdk: ['PINS_SHA256', /export\s+const\s+PINS_SHA256\s*=\s*['"]([0-9a-f]{64})['"]/],
+        proofs: ['pinsHash', /const\s+pinsHash\s*=\s*"([0-9a-f]{64})"/] }[repo];
       const got = constantOf(ct.toString('utf8'), re);
-      check(r, `${repo}.constant`, repo, `${repo === 'validator' ? 'PinsSHA256' : 'PINS_SHA256'} == sha256(canonical)`, want, got ?? 'NOT FOUND', got === want,
-        got === null ? `no ${repo === 'validator' ? 'PinsSHA256' : 'PINS_SHA256'} constant in ${p.constant}` : '');
+      check(r, `${repo}.constant`, repo, `${name} == sha256(canonical)`, want, got ?? 'NOT FOUND', got === want,
+        got === null ? `no ${name} constant in ${p.constant}` : '');
     }
   }
 
@@ -193,18 +199,18 @@ function main(argv) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--json') args.json = true;
-    else if (['--validator', '--sdk', '--contracts'].includes(a) && i + 1 < argv.length) args[a.slice(2)] = resolve(argv[++i]);
+    else if (['--validator', '--sdk', '--proofs', '--contracts'].includes(a) && i + 1 < argv.length) args[a.slice(2)] = resolve(argv[++i]);
     else {
-      console.error(`unknown or incomplete argument ${a}\nusage: finality-pins-sync.mjs --validator <dir> --sdk <dir> [--contracts <dir>] [--json]`);
+      console.error(`unknown or incomplete argument ${a}\nusage: finality-pins-sync.mjs --validator <dir> --sdk <dir> [--proofs <dir>] [--contracts <dir>] [--json]`);
       return 2;
     }
   }
   if (!args.validator || !args.sdk) {
-    console.error('usage: finality-pins-sync.mjs --validator <dir> --sdk <dir> [--contracts <dir>] [--json]');
+    console.error('usage: finality-pins-sync.mjs --validator <dir> --sdk <dir> [--proofs <dir>] [--contracts <dir>] [--json]');
     return 2;
   }
   args.contracts ??= resolve(dirname(fileURLToPath(import.meta.url)), '..');
-  for (const k of ['contracts', 'validator', 'sdk']) {
+  for (const k of ['contracts', 'validator', 'sdk', ...(args.proofs ? ['proofs'] : [])]) {
     if (!existsSync(args[k])) {
       console.error(`--${k} ${args[k]} does not exist`);
       return 2;
@@ -213,7 +219,7 @@ function main(argv) {
   const results = compare(args);
   const canon = read(args.contracts, PATHS.contracts.file);
   if (args.json) console.log(JSON.stringify({ canonical_sha256: canon ? sha256(canon) : null, ok: results.every((x) => x.ok), checks: results }, null, 1));
-  else console.log(table(results, canon ? sha256(canon) : null));
+  else console.log(table(results, canon ? sha256(canon) : null) + (args.proofs ? '' : '\nNOT compared: the copy of certen-proofs-service (--proofs)'));
   return results.every((x) => x.ok) ? 0 : 1;
 }
 

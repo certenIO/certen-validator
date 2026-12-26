@@ -130,7 +130,13 @@ func TestSepoliaSpineChunksResumeAcrossProcessesThroughTheRealCaptureTable(t *te
 		}
 		hdrs.byNum[f.Number], hdrs.byHash[f.Hash] = raw, raw
 	}
-	pins, err := finality.EmbeddedPins()
+	// The recorded leg was built under the published pins 9f4fc10f, whose Sepolia ledger is the root pin alone. The embedded ledger is longer since VR-F50 and
+	// anchors the leg later, with other evidence.
+	published, err := os.ReadFile(filepath.Join("..", "finality", "testdata", "pins_published_9f4fc10f", "finality-pins.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pins, err := finality.ParsePinsOverride(published)
 	if err != nil {
 		t.Fatal(err)
 	}

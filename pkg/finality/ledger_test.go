@@ -14,8 +14,18 @@ func TestTheEmbeddedLedgerRederivesFromItsRootPin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(links) != 1 || links[1378] == nil {
-		t.Fatalf("the embedded links are %d files, want the root bootstrap only", len(links))
+	// the root bootstrap and one LightClientUpdate per appended entry (VR-F50: 1379..1445), no other file
+	e, err := p.Sepolia()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(links) != len(e.Anchors) || len(links) != 68 {
+		t.Fatalf("the embedded links are %d files for %d ledger entries", len(links), len(e.Anchors))
+	}
+	for _, a := range e.Anchors {
+		if links[a.Period] == nil {
+			t.Fatalf("no embedded link of period %d", a.Period)
+		}
 	}
 	if err := p.VerifyLedger(links); err != nil {
 		t.Fatal(err)

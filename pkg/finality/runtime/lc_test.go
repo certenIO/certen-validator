@@ -548,7 +548,8 @@ func TestLCBootstrapLayoutByLength(t *testing.T) {
 }
 
 // (4b) The embedded ledger carries the Sepolia root pin (period 1378 with its block_root): the source anchors there and asks the
-// first endpoint for exactly that bootstrap, by that block root.
+// first endpoint for exactly that bootstrap, by that block root. Since VR-F50 the ledger also carries committee_root entries 1379..1445
+// (no block_root); the source anchors at the highest entry WITH a block_root, which is still the root pin.
 func TestLCEmbeddedRootPinIsTheAnchorOfTheFirstRequest(t *testing.T) {
 	embedded, err := finality.EmbeddedPins()
 	if err != nil {
@@ -558,9 +559,14 @@ func TestLCEmbeddedRootPinIsTheAnchorOfTheFirstRequest(t *testing.T) {
 	if err != nil || len(e.Anchors) == 0 {
 		t.Fatalf("the embedded ledger has no anchor: %v", err)
 	}
-	last := e.Anchors[len(e.Anchors)-1]
-	if last.BlockRoot == "" {
-		t.Fatalf("the embedded ledger's last entry has no block_root: %+v", last)
+	var last finality.AnchorPin
+	for _, a := range e.Anchors {
+		if a.BlockRoot != "" {
+			last = a
+		}
+	}
+	if last.BlockRoot == "" || last.Period != 1378 || e.Anchors[0].Period != 1378 {
+		t.Fatalf("the embedded ledger's root pin is not the only entry with a block_root: %+v", last)
 	}
 	var first atomic.Value
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
